@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <!-- عرض الصفحة ثابت 480 والمتصفح بيظبط التكبير تلقائي على كل تليفون (نفس النسبة على أي شاشة). لو عايز الشكل أكبر قلّل الرقم (مثلاً 430)، ولو أصغر زوّده (مثلاً 520) -->
+    <meta name="viewport" content="width=480, viewport-fit=cover">
+    <meta name="theme-color" content="#0a0a0b">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="apple-touch-icon" href="favicon.png">
+        <link rel="manifest" href="manifest.json">
+    <title>3S</title>
+    <script>
+        (function () {
+            var t = 'system';
+            try { t = localStorage.getItem('theme') || 'system'; } catch (e) {}
+            var dark = t === 'dark' || (t === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            if (dark) document.documentElement.classList.add('dark');
+        })();
+    </script>
+    <script>
+        // جسر بين نظام الثيم القديم (كلاس dark على html) وثيمات DaisyUI.
+        // أي كود بيضيف/يشيل كلاس dark (زي شاشة الإعدادات) هيبدّل ثيم المكتبة تلقائياً.
+        (function () {
+            var root = document.documentElement;
+            function sync() {
+                var dark = root.classList.contains('dark');
+                root.setAttribute('data-theme', dark ? 's3-dark' : 's3-light');
+                // لون شريط المتصفح (بيتغيّر مع الوضع)
+                var m = document.querySelector('meta[name="theme-color"]');
+                // لون شريط المتصفح = لون الشريطين (--bar-solid في theme.css)، فبيتغيّر معاهم تلقائي
+                var bar = (getComputedStyle(root).getPropertyValue('--bar-solid') || '').trim() || '#0a0a0b';
+                if (m) m.setAttribute('content', bar);
+            }
+            sync();
+            window.addEventListener('load', sync);   // بعد تحميل theme.css عشان لون شريط المتصفح يتاخد من --bar-solid
+            new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ['class'] });
+        })();
+    </script>
+
+    <!-- الخطوط -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700;800&display=swap" rel="stylesheet">
+    <!-- Amiri للحروف والأرقام الإنجليزية بس (text=)، والعربي بيرجع لـ Cairo -->
+    <link href="https://fonts.googleapis.com/css?family=Amiri:700&text=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&display=swap" rel="stylesheet">
+
+    <!-- DaisyUI: مكتبة المكوّنات (أزرار، كروت، قوائم، تابات، ثيمات) -->
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        // ربط ألوان DaisyUI بـ Tailwind: تقدر تكتب bg-primary / text-base-content/60 ... في أي ملف.
+        // وكمان blue-* القديمة اتحوّلت لدرجات البني (لون الموقع)، فالشاشات اللي مش مرفوعة هنا بتتوحّد معاها.
+        const dz = (v) => `oklch(var(${v}) / <alpha-value>)`;
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: dz('--p'), 'primary-content': dz('--pc'),
+                        secondary: dz('--s'), 'secondary-content': dz('--sc'),
+                        accent: dz('--a'), 'accent-content': dz('--ac'),
+                        neutral: dz('--n'), 'neutral-content': dz('--nc'),
+                        'base-100': dz('--b1'), 'base-200': dz('--b2'), 'base-300': dz('--b3'), 'base-content': dz('--bc'),
+                        info: dz('--in'), success: dz('--su'), warning: dz('--wa'), error: dz('--er'),
+                        'info-content': dz('--inc'), 'success-content': dz('--suc'), 'warning-content': dz('--wac'), 'error-content': dz('--erc'),
+                        blue: {
+                            50: '#F6F2EA', 100: '#EBE3D5', 200: '#D9CBB1', 300: '#BFA987', 400: '#9C8461',
+                            500: '#7A664A', 600: '#5E4E3A', 700: '#4A3E30', 800: '#3A332B', 900: '#2B2621'
+                        }
+                    },
+                    fontFamily: { sans: ['Amiri', 'Cairo', 'sans-serif'] }
+                }
+            }
+        };
+    </script>
+    <!-- Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- SheetJS للتصدير إلى XLSX -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- التنسيقات -->
+    <link rel="stylesheet" href="style.css?v=20261107-12">
+    <link rel="stylesheet" href="theme.css?v=20261205-3">
+    <link rel="stylesheet" href="assistant.css?v=20261110-3">
+    <style>
+        /* ===== تخطيط الكمبيوتر (شاشات 1024px فأكتر) ===== */
+        @media (min-width: 1024px) {
+            html body main { max-width: 1180px !important; margin-inline: auto; box-shadow: 0 0 40px rgba(0, 0, 0, .18); }
+            html body { background-color: oklch(var(--b2)); }
+
+            /* 1) أول الشاشة: الكارت الأصفر + البحث بحجم متناسق في النص */
+            html body #appContainer .s3h { max-width: 860px; margin: 2px auto 14px; }
+            html body #appContainer .app-search-bar.s3-search { max-width: 860px; margin-inline: auto; }
+            html body #appContainer .s3-sres { max-width: 860px; margin-inline: auto; }
+
+            /* 2) التليفون ثلاثي الأبعاد لوحده في شاشة كاملة */
+            html body #appContainer .phone-stage { min-height: calc(100dvh - 150px); display: flex; flex-direction: column; justify-content: center; margin: 0 0 1.5rem; }
+            html body #appContainer .hero-phone { height: min(68dvh, 44rem); }
+
+            /* 3) الأقسام في الآخر: 4 مربعات في الصف */
+            html body #appContainer .s3-bento { grid-template-columns: repeat(4, 1fr); gap: 14px; }
+            html body #appContainer .s3-hd { margin-inline: 0; }
+
+            /* الشريط السفلي أعرض شوية */
+            html body nav.bottom-nav { width: min(calc(100% - 28px), 640px) !important; }
+        }
+
+        /* دمج الهيدر مع لوحة الإعلانات في كتلة واحدة */
+        html body #appContainer { padding-top: 0 !important; }
+        html body #appContainer .app-topbar.s3-top {
+            background: linear-gradient(135deg,#1C232A,#0E1317) !important;
+            margin: 0 -1rem !important;
+            padding: calc(8px + env(safe-area-inset-top,0px)) 1rem 12px !important;
+            border-radius: 0 !important;
+        }
+        html body #appContainer .s3-hero {
+            margin: -1px -1rem 14px !important;
+            border-radius: 0 0 30px 30px !important;
+            box-shadow: none !important;
+            padding-top: 0 !important;
+            background: linear-gradient(135deg,#1C232A,#0E1317) !important;
+        }
+        @media (min-width: 640px) {
+            html body #appContainer .app-topbar.s3-top { margin: 0 -1.5rem !important; padding-inline: 1.5rem !important; }
+            html body #appContainer .s3-hero { margin: -1px -1.5rem 14px !important; }
+        }
+
+        /* لوجو 3S: خلفية خضراء وكتابة بيضا */
+        html body #appContainer .app-topbar.s3-top .brand-chip {
+            background: #1FA84F !important;
+            box-shadow: 0 10px 20px -12px rgba(31,168,79,.7) !important;
+        }
+        html body #appContainer .app-topbar.s3-top .brand-chip:before {
+            background: none !important;
+            -webkit-background-clip: border-box !important;
+            background-clip: border-box !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+        }
+
+        /* عنوان لوحة الإعلانات يبقى أبيض على الخلفية الغامقة */
+        html body #appContainer .s3-hero .s3-hero-h h3 { color: #FFFFFF !important; }
+    </style>
+</head>
+<body class="h-[100dvh] bg-base-100 text-base-content flex items-center justify-center overflow-hidden">
+
+    <!-- القائمة الجانبية (Sidebar) المخفية افتراضياً -->
+    <div id="sidebarOverlay" onclick="toggleSidebar()" class="fixed inset-0 bg-neutral/60 backdrop-blur-sm z-40 hidden transition-opacity opacity-0 duration-300"></div>
+    <div id="sideMenu" class="fixed top-0 right-0 h-full w-80 max-w-[86vw] shadow-2xl z-50 transform translate-x-full transition-transform duration-300 flex flex-col">
+        <div class="navbar text-white px-4 min-h-16">
+            <div class="flex-1 gap-3">
+                <span class="brand-chip"><img src="logo.png" alt="3S" class="logo-img" draggable="false"></span>
+                <h3 class="side-brand">3S</h3>
+            </div>
+            <button type="button" onclick="toggleSidebar()" class="btn btn-ghost btn-sm btn-circle text-white" aria-label="إغلاق القائمة">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+        </div>
+        <div id="sidebarContent" class="flex-1 overflow-y-auto pt-4"></div>
+        <label class="side-search">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"/></svg>
+            <input type="text" placeholder="بحث" aria-label="بحث في القائمة" oninput="filterSideMenu(this.value)">
+        </label>
+    </div>
+
+    <!-- الإطار الرئيسي -->
+    <main class="bg-base-100 w-full h-[100dvh] p-0 flex flex-col overflow-hidden">
+        <div id="appContainer" class="flex-1 flex flex-col overflow-hidden min-h-0 px-4 pt-4 pb-4 sm:px-6 sm:pt-6 sm:pb-6"></div>
+
+        <!-- الشريط السفلي: بيظهر بعد الدخول (مخفي في شاشة تسجيل الدخول من الـ CSS) -->
+        <nav class="bottom-nav flex-shrink-0" aria-label="التنقل السفلي">
+            <!-- بيتبني من layout.js (renderBottomNav) -->
+        </nav>
+      
+  </main>
+
+    <!-- ملفات الجافاسكريبت (الترتيب مهم) -->
+    <script src="config.js?v=20261101-1"></script>
+    <script src="utils.js?v=20261203-1"></script>
+    <script src="layout.js?v=20261203-26"></script>
+
+    <script src="app-device.js?v=20261108-1"></script>
+    <script src="auth.js?v=20261108-14"></script>
+    <script src="signup.js?v=20261203-1"></script>
+    <script src="dashboard.js?v=20261203-3"></script>
+    <script src="hero.js?v=20261203-2"></script>
+    <script src="phone3d.js?v=20261205-3"></script>
+    <script src="welcome.js?v=20261107-8"></script>
+    <script src="account-settings.js?v=20261108-5"></script>
+    <!-- مركز البيانات (متقسم لـ 10 ملفات، الترتيب مهم: core الأول) -->
+    <script src="1-data-center-core.js?v=20261106-1"></script>
+    <script src="2-data-center-menu.js?v=20261107-1"></script>
+    <script src="3-data-center-users.js?v=20261108-1"></script>
+    <script src="4-data-center-models.js?v=20261106-1"></script>
+    <script src="5-data-center-compat-groups.js?v=20261106-1"></script>
+    <script src="6-data-center-compat.js?v=20261106-1"></script>
+    <script src="7-data-center-alerts.js?v=20261106-1"></script>
+    <script src="8-data-center-brands.js?v=20261106-1"></script>
+    <script src="9-data-center-spare-parts.js?v=20261106-1"></script>
+    <script src="10-data-center-partitions.js?v=20261106-1"></script>
+    <script src="general-settings.js?v=20261107-2"></script>
+    <script src="friends.js?v=20261120-6"></script>
+    <script src="nav-motion.js?v=20261120-13"></script>
+    <script src="my-products.js?v=20261122-2"></script>
+    <script src="operation-center.js?v=20261107-1"></script>
+    <script src="profile.js?v=20261106-1"></script>
+    <script src="assistant.js?v=20261110-3"></script>
+        <script src="main.js?v=20261101-1"></script>
+    <script src="contrast-guard.js?v=20261205-1"></script>
+    <script>
+        // تسجيل الـ service worker: بيخلي التطبيق يفتح ويتحدّث حتى لو مفيش نت (بعد أول زيارة بنت شغال)
+        if ('serviceWorker' in navigator) {
+            var hadController = !!navigator.serviceWorker.controller;
+
+            // لما نسخة جديدة تاخد مكان القديمة: نظهر شريط "فيه تحديث جديد" (مش في أول تثبيت)
+            navigator.serviceWorker.addEventListener('controllerchange', function () {
+                if (!hadController) { hadController = true; return; }
+                if (document.getElementById('updateBanner')) return;
+                var b = document.createElement('div');
+                b.id = 'updateBanner';
+                b.className = 'conn-banner online';
+                b.innerHTML = 'فيه تحديث جديد<button type="button" onclick="location.reload()">تحديث</button>';
+                document.body.appendChild(b);
+            });
+
+            window.addEventListener('load', function () {
+                navigator.serviceWorker.register('sw.js').then(function (reg) {
+                    // نفحص عن تحديث كل ما ترجع للتطبيق
+                    document.addEventListener('visibilitychange', function () {
+                        if (!document.hidden) reg.update().catch(function () {});
+                    });
+                }).catch(function () {});
+            });
+        }
+    </script>
+</body>
+</html>
