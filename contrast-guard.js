@@ -94,6 +94,8 @@
         var isField = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
         if (!isField && !hasOwnText(el)) return;
         if (el.hasAttribute('data-cg-skip')) return;
+        // جداول الإكسل ألوانها من الثيم، ومفيهاش آلاف الخلايا نفحصها (كانت بتبطّئ التمرير والكتابة)
+        if (el.closest && el.closest('#editableUsersTable')) return;
 
         // نشيل تصحيحنا القديم الأول عشان الحساب يبقى على اللون الأصلي (مهم لما الوضع يتبدّل)
         if (el.hasAttribute('data-cg')) { restore(el); el.removeAttribute('data-cg'); }
@@ -159,6 +161,8 @@
         new MutationObserver(function (muts) {
             for (var i = 0; i < muts.length; i++) {
                 var m = muts[i];
+                var tg = m.target && (m.target.nodeType === 1 ? m.target : m.target.parentElement);
+                if (tg && tg.closest && tg.closest('#editableUsersTable')) continue;   // جداول الإكسل: ألوانها من الثيم
                 if (m.type === 'childList') {
                     m.addedNodes.forEach(function (n) { if (n.nodeType === 1) pending.add(n); else if (n.nodeType === 3 && n.parentElement) pending.add(n.parentElement); });
                 } else if (m.type === 'characterData' && m.target.parentElement) {
@@ -171,7 +175,7 @@
                 }
             }
             schedule();
-        }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+        }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-theme'] });
         window.addEventListener('load', function () { full = true; schedule(); });
     }
 

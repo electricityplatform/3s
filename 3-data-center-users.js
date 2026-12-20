@@ -48,7 +48,7 @@ async function renderUsersDataCenterSheet(keepFilters = false) {
 
         <div id="usersFilterStatus" class="hidden mb-2 flex-shrink-0 flex items-center justify-between gap-2 flex-wrap bg-primary/10 border border-primary/30 text-primary rounded-xl px-3 py-2 text-xs font-semibold"></div>
 
-        <div id="usersSheetContainer" class="flex-1 overflow-y-auto p-1 border border-base-300 rounded-xl bg-base-100 shadow-inner">
+        <div id="usersSheetContainer" class="flex-1 overflow-auto p-1 border border-base-300 rounded-xl bg-base-100 shadow-inner">
             <div class="text-center text-base-content/50 text-sm py-8"><span class="loading loading-spinner loading-sm align-middle ms-2"></span> جاري جلب بيانات المستخدمين كشيت...</div>
         </div>
     `;
@@ -261,7 +261,7 @@ async function saveUsersDataCenterSheetToDB() {
     }
 }
 let currentUsersSheetColumns = [];
-const USERS_SHEET_READONLY_COLS = ['id', 'created_at', 'last_active_at', 'seller_data_center_created'];
+const USERS_SHEET_READONLY_COLS = ['id', 'created_at', 'last_active_at', 'seller_data_center_created', 'must_change_password', 'temp_password_expires'];
 // أعمدة افتراضية لشيت المستخدمين لما الجدول يكون فاضي (راجعها وعدّلها لو أعمدة جدول users عندك مختلفة)
 const USERS_SHEET_DEFAULT_COLUMNS = [
     'id', 'created_at', 'last_active_at', 'user_role', 'user_name',
@@ -294,7 +294,9 @@ const USERS_COL_LABELS = {
     password: 'رمز المرور',
     last_active_at: 'آخر ظهور',
     created_at: 'تاريخ الإنشاء',
-    seller_data_center_created: 'حالة إنشاء مركز بيانات التاجر'
+    seller_data_center_created: 'حالة إنشاء مركز بيانات التاجر',
+    must_change_password: 'لازم يغيّر الرمز',
+    temp_password_expires: 'انتهاء الرمز المؤقت'
 };
 function usersColLabel(col) { return USERS_COL_LABELS[col] || ''; }
 
@@ -329,7 +331,7 @@ async function renderActiveUsersScreen() {
                 المستخدمون النشطون
             </h2>
         </div>
-        <div id="activeUsersTableContainer" class="flex-1 overflow-y-auto p-1">
+        <div id="activeUsersTableContainer" class="flex-1 overflow-auto p-1">
             <div class="text-center text-base-content/50 text-sm py-8"><span class="loading loading-spinner loading-sm align-middle ms-2"></span> جاري جلب المستخدمين النشطين...</div>
         </div>
     `;
@@ -462,7 +464,7 @@ async function renderLoginHistoryScreen() {
                 سجل دخول المستخدمين
             </h2>
         </div>
-        <div id="loginHistoryTableContainer" class="flex-1 overflow-y-auto p-1">
+        <div id="loginHistoryTableContainer" class="flex-1 overflow-auto p-1">
             <div class="text-center text-base-content/50 text-sm py-8"><span class="loading loading-spinner loading-sm align-middle ms-2"></span> جاري جلب سجل الدخول...</div>
         </div>
     `;
@@ -539,6 +541,7 @@ async function fetchAndDisplayLoginHistory() {
                         <thead class="bg-base-200 text-base-content/80 border-b border-base-300">
                             <tr>
                                 <th class="p-3.5 font-bold whitespace-nowrap min-w-[130px]">آخر دخول</th>
+                                <th class="p-3.5 font-bold">نوع الجهاز</th>
                                 <th class="p-3.5 font-bold">الرتبة</th>
                                 <th class="p-3.5 font-bold">الاسم</th>
                                 <th class="p-3.5 font-bold">اسم المتجر</th>
@@ -560,7 +563,7 @@ async function fetchAndDisplayLoginHistory() {
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-base-200 bg-base-100">
-                            ${historyList.length === 0 ? emptyTableRowHtml(19, 'لا توجد سجلات دخول متاحة حالياً') : historyList.map(item => {
+                            ${historyList.length === 0 ? emptyTableRowHtml(20, 'لا توجد سجلات دخول متاحة حالياً') : historyList.map(item => {
                                 let rawTime = item.login_times || '';
                                 let datePart = '---';
                                 let timePart = '';
@@ -582,6 +585,7 @@ async function fetchAndDisplayLoginHistory() {
                                         <td class="p-3.5 font-mono text-base-content/80 leading-tight min-w-[130px]" dir="ltr">
                                             <div class="font-bold text-base-content">${escapeHtmlValue(datePart)}</div>${timePart ? `<div class="text-[11px] text-base-content/60 mt-0.5">${escapeHtmlValue(timePart)}</div>` : ''}
                                         </td>
+                                        <td class="p-3.5 text-base-content/80" dir="auto">${escapeHtmlValue(item.device_type || '---')}</td>
                                         <td class="p-3.5">
                                             <span class="px-2.5 py-1 rounded-full text-xs font-bold ${
                                                 (item.user_role === 'admin' || item.user_role === 'أدمن') ? 'bg-error/20 text-error' : 'bg-primary/20 text-primary'
@@ -647,7 +651,7 @@ async function renderNewUsersScreen() {
             </h2>
         </div>
 
-        <div id="newUsersTableContainer" class="flex-1 overflow-y-auto p-1">
+        <div id="newUsersTableContainer" class="flex-1 overflow-auto p-1">
             <div class="text-center text-base-content/50 text-sm py-8"><span class="loading loading-spinner loading-sm align-middle ms-2"></span> جاري جلب المستخدمين الجدد...</div>
         </div>
     `;
@@ -788,9 +792,40 @@ function usersRowActionsHtml(id) {
     return `
         <td class="sheet-actions">
             <div class="flex items-center gap-1 px-2 py-1 whitespace-nowrap">
+                <button type="button" onclick="issueTempPassword(${jsArg(id)})" title="رمز مؤقت: الشخص يغيّره أول ما يدخل" class="btn btn-xs btn-outline btn-warning">رمز مؤقت</button>
                 <button type="button" onclick="deleteUserRow(${jsArg(id)})" title="حذف هذا المستخدم" class="btn btn-xs btn-outline btn-error">حذف</button>
             </div>
         </td>`;
+}
+
+async function issueTempPassword(id) {
+    if (!isDataCenterRowManager()) {
+        alert('هذا الإجراء للأدمن والمدير فقط');
+        return;
+    }
+    const tr = Array.from(document.querySelectorAll('#editableUsersTable tbody tr[data-id]'))
+        .find(r => r.getAttribute('data-id') === String(id));
+    const fieldVal = col => (tr?.querySelector(`[data-field="${col}"]`)?.value || '').trim();
+    const parts = [fieldVal('user_name'), fieldVal('phone_number')].filter(Boolean);
+    const label = parts.length ? `"${parts.join(' - ')}"` : 'الحساب ده';
+
+    const custom = prompt(`رمز مؤقت لـ ${label}\nاكتب رمز (6 أحرف أو أرقام على الأقل)، أو سيبه فاضي ويتولّد تلقائي:`, '');
+    if (custom === null) return;
+    if (!confirm(`هيتغيّر رمز ${label} للرمز المؤقت، والرمز القديم مش هيشتغل. الشخص هيحط رمزه الجديد أول ما يدخل. متأكد؟`)) return;
+
+    try {
+        const { data, error } = await supabaseClient.rpc('admin_issue_temp_password', {
+            p_admin_id: currentUserId,
+            p_target_id: id,
+            p_temp: custom.trim() || null
+        });
+        if (error) { alert('حدث خطأ: ' + error.message); return; }
+        if (!data || !data.success) { alert((data && data.message) || 'ما اتعملش الرمز'); return; }
+        alert(`الرمز المؤقت لـ ${data.user_name || ''} (${data.phone_number || ''}):\n\n${data.temp_code}\n\nصالح ${data.valid_hours || 48} ساعة. ابعته للشخص، وهيحط رمزه الجديد أول ما يدخل.\nاكتبه دلوقتي، مش هيظهر تاني.`);
+    } catch (err) {
+        console.error(err);
+        alert('حدث خطأ غير متوقع');
+    }
 }
 
 async function deleteUserRow(id) {

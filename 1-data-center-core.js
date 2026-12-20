@@ -141,9 +141,34 @@ function sheetResolveBg(el) {
     return '#ffffff';
 }
 
-function refreshPinnedColumns(table) {
+// لو حجم الشاشة اتغيّر (لف الموبايل مثلاً) نعيد حساب عرض العمود المميز
+window.addEventListener('resize', function () {
+    const table = document.getElementById('editableUsersTable');
+    if (table && table.dataset.pinCols) refreshPinnedColumns(table);
+});
+
+// تطبيق التثبيت على خلية واحدة (مشترك بين التحديث الكامل وإضافة صفوف جديدة)
+function sheetApplyPin(el, z, bg, wpx, rpx) {
+    const st = el.style;
+    if (!el.classList.contains('pin-cell')) el.classList.add('pin-cell');
+    if (st.width !== wpx) { st.width = wpx; st.minWidth = wpx; st.maxWidth = wpx; }
+    if (st.position !== 'sticky') st.position = 'sticky';
+    if (st.right !== rpx) st.right = rpx;
+    st.zIndex = z;
+    st.background = bg;
+}
+
+// onlyRows: صفوف جديدة اتضافت لسه (تمرير/تحميل دفعة): بنطبّق عليها نفس التثبيت المحسوب من غير قياس ولا مسح من الأول
+function refreshPinnedColumns(table, onlyRows) {
     const pins = (table.dataset.pinCols || '').split(',').filter(Boolean);
     if (!pins.length) return;
+
+    if (onlyRows && table._pinCache && table._pinCache.key === pins.join(',')) {
+        table._pinCache.cols.forEach(c => {
+            onlyRows.forEach(tr => { const td = tr.children[c.idx]; if (td) sheetApplyPin(td, 5, c.tdBg, c.wpx, c.rpx); });
+        });
+        return;
+    }
 
     const ths = Array.from(table.querySelectorAll('thead th'));
     const rows = Array.from(table.querySelectorAll('tbody tr'));
@@ -156,26 +181,51 @@ function refreshPinnedColumns(table) {
         rows.forEach(tr => { if (tr.children[idx]) tr.children[idx].style.background = ''; });
     });
 
+    // عرض العمود المميز = على قد أطول كلام جواه بس (من غير مساحة زيادة)، وبحد أقصى حوالي 36% من عرض الجدول عشان يبان جنبه عمودين على الأقل
+    const holder = table.parentElement;
+    const viewW = (holder && holder.clientWidth) || window.innerWidth || 360;
+    const maxW = Math.floor(viewW * 0.36 / pins.length);
+    const canvas = refreshPinnedColumns._cv || (refreshPinnedColumns._cv = document.createElement('canvas'));
+    const ctx = canvas.getContext('2d');
+    ctx.font = '13px ' + (getComputedStyle(table).fontFamily || 'sans-serif');
+    const widthOf = idx => {
+        let best = 0;
+        const limit = Math.min(rows.length, 600);
+        for (let r = 0; r < limit; r++) {
+            const td = rows[r].children[idx];
+            if (!td) continue;
+            const cell = td.querySelector('.sheet-cell');
+            const field = td.querySelector('[data-field]');
+            const txt = String((cell && cell.getAttribute('data-value')) || (field && field.value) || td.textContent || '');
+            txt.split('\n').forEach(line => { best = Math.max(best, ctx.measureText(line).width); });
+        }
+        return Math.ceil(best) + 24;   // + الحشو الداخلي للخلية
+    };
+
     let offset = 0;
+    const pinCols = [];
     pins.forEach(col => {
         const idx = ths.findIndex(th => th.getAttribute('data-col') === col);
         if (idx < 0) return;
+        const pinW = Math.max(48, Math.min(maxW, widthOf(idx)));
 
-        const apply = (el, z) => {
-            el.style.position = 'sticky';
-            el.style.right = offset + 'px';
-            el.style.zIndex = z;
-            el.style.background = sheetResolveBg(el);
-        };
+        // لون الخلفية بيتحسب مرة للعنوان ومرة للخلايا (مش لكل خلية لوحدها: ده كان تقيل مع الجداول الكبيرة)
+        const firstTd = rows.length ? rows[0].children[idx] : null;
+        const thBg = sheetResolveBg(ths[idx]);
+        const tdBg = firstTd ? sheetResolveBg(firstTd) : thBg;
+        const wpx = pinW + 'px', rpx = offset + 'px';
+        const apply = (el, z, bg) => sheetApplyPin(el, z, bg, wpx, rpx);
+        pinCols.push({ idx, tdBg, wpx, rpx });
 
-        apply(ths[idx], 6);
+        apply(ths[idx], 6, thBg);
         rows.forEach(tr => {
             const td = tr.children[idx];
-            if (td) apply(td, 5);
+            if (td) apply(td, 5, tdBg);
         });
 
         offset += ths[idx].offsetWidth;
     });
+    table._pinCache = { key: pins.join(','), cols: pinCols };
 }
 
 // إلغاء التثبيت: بنشيل الـ style الـ inline من عناوين وخلايا الأعمدة المثبتة
@@ -184,6 +234,10 @@ function clearPinnedColumns(table, colsCsv) {
     const ths = Array.from(table.querySelectorAll('thead th'));
     const rows = Array.from(table.querySelectorAll('tbody tr'));
     const reset = el => {
+        el.classList.remove('pin-cell');
+        el.style.width = '';
+        el.style.minWidth = '';
+        el.style.maxWidth = '';
         el.style.position = '';
         el.style.right = '';
         el.style.zIndex = '';
@@ -280,65 +334,58 @@ function enableExcelPasteAndDragFill() {
     const table = document.getElementById('editableUsersTable');
     if (!table) return;
 
-    const inputs = table.querySelectorAll('.excel-input');
+    // مستمعين الأحداث: مرة واحدة على الجدول كله (تفويض)، بدل 3 مستمعين لكل خلية.
+    // ده فرق كبير في السرعة على الموبايل مع الجداول الكبيرة.
+    if (!table.dataset.xlBound) {
+        table.dataset.xlBound = '1';
 
-    // تحديث مقاس الخلية أثناء الكتابة (مرة واحدة لكل جدول)
-    if (!table.dataset.fitBound) {
-        table.dataset.fitBound = '1';
+        // تحديث مقاس الخلية أثناء الكتابة + احتياطي لكيبوردات الموبايل اللي بتلصق من غير حدث paste
         table.addEventListener('input', e => {
-            if (e.target.classList && e.target.classList.contains('excel-input')) {
-                sheetFitCell(e.target);
-                requestAnimationFrame(() => refreshPinnedColumns(table));
+            const el = e.target;
+            if (!el.classList || !el.classList.contains('excel-input')) return;
+            if (/[\r\n\t]/.test(el.value)) {
+                distributePastedText(table, el, el.value);
+            }
+            sheetFitCell(el);
+            // نعيد حساب التثبيت بس لو الخلية المتعدّلة في العمود المثبّت (ومرة واحدة لكل فريم)
+            const td = el.closest('td');
+            if (td && td.classList.contains('pin-cell') && !table._pinQueued) {
+                table._pinQueued = true;
+                requestAnimationFrame(() => { table._pinQueued = false; refreshPinnedColumns(table); });
             }
         });
-    }
-    sheetFitAll(table);
-    sheetEnsureNumColumns(table);
-    refreshPinnedColumns(table);
-    requestAnimationFrame(() => refreshPinnedColumns(table));
 
-    inputs.forEach(input => {
-        if (input.dataset.bound) return;
-        input.dataset.bound = '1';
-
-        // 1. اللصق الجماعي: كل قيمة في خلية لوحدها
-        input.addEventListener('paste', function(e) {
+        // اللصق الجماعي: كل قيمة في خلية لوحدها
+        table.addEventListener('paste', e => {
+            const el = e.target;
+            if (!el.classList || !el.classList.contains('excel-input')) return;
             const clipboardData = e.clipboardData || window.clipboardData;
             const pastedData = clipboardData ? clipboardData.getData('Text') : '';
             // نص عادي بدون أسطر أو Tab: نترك اللصق الافتراضي
             if (!pastedData || !/[\r\n\t]/.test(pastedData)) return;
             e.preventDefault();
-            distributePastedText(table, this, pastedData);
+            distributePastedText(table, el, pastedData);
             requestAnimationFrame(() => refreshPinnedColumns(table));
         });
 
-        // احتياطي: بعض كيبوردات الموبايل تلصق النص بدون حدث paste
-        input.addEventListener('input', function() {
-            if (/[\r\n\t]/.test(this.value)) {
-                distributePastedText(table, this, this.value);
-            }
-        });
-
         // Enter ينقل للخلية اللي تحت (زي إكسل) بدل ما يضيف سطر داخل الخلية
-        input.addEventListener('keydown', function(e) {
-            if (e.key !== 'Enter') return;
+        table.addEventListener('keydown', e => {
+            const el = e.target;
+            if (e.key !== 'Enter' || !el.classList || !el.classList.contains('excel-input')) return;
             e.preventDefault();
-            const row = this.closest('tr');
-            const idx = Array.from(row.querySelectorAll('td')).indexOf(this.closest('td'));
+            const row = el.closest('tr');
+            const idx = Array.from(row.querySelectorAll('td')).indexOf(el.closest('td'));
             const nextRow = row.nextElementSibling;
             const next = nextRow ? nextRow.querySelectorAll('td')[idx]?.querySelector('.excel-input') : null;
             if (next) next.focus();
         });
-    });
 
-    // 2. السحب للتعبئة (Drag Fill Handle)
-    const handles = table.querySelectorAll('.drag-handle');
-    handles.forEach(handle => {
-        if (handle.dataset.bound) return;
-        handle.dataset.bound = '1';
-        handle.addEventListener('mousedown', function(e) {
+        // السحب للتعبئة (Drag Fill Handle)
+        table.addEventListener('mousedown', function (e) {
+            const handle = e.target.closest ? e.target.closest('.drag-handle') : null;
+            if (!handle) return;
             e.preventDefault();
-            const sourceCell = this.closest('td');
+            const sourceCell = handle.closest('td');
             const sourceInput = sourceCell.querySelector('.excel-input');
             const sourceRow = sourceCell.closest('tr');
             const allRows = Array.from(table.querySelectorAll('tbody tr'));
@@ -375,8 +422,25 @@ function enableExcelPasteAndDragFill() {
             document.addEventListener('mousemove', onMouseMove);
             document.addEventListener('mouseup', onMouseUp);
         });
+    }
+
+    // الخلايا الجديدة بس هي اللي بنظبط مقاسها (مش الجدول كله في كل مرة)
+    table.querySelectorAll('.excel-input:not([data-bound])').forEach(input => {
+        input.dataset.bound = '1';
+        sheetFitCell(input);
     });
+    sheetEnsureNumColumns(table);
+    refreshPinnedColumns(table);
 }
+// خفيفة: بعد إضافة دفعة صفوف في آخر الجدول (تحميل مع التمرير). بتظبط الخلايا الجديدة بس من غير ما تلمس الباقي.
+function sheetAfterAppend(table, newRows) {
+    if (!table) return;
+    newRows.forEach(tr => {
+        tr.querySelectorAll('.excel-input:not([data-bound])').forEach(input => { input.dataset.bound = '1'; sheetFitCell(input); });
+    });
+    if (table.dataset.pinCols) refreshPinnedColumns(table, newRows);
+}
+
 // ---------- إضافة صف جديد فارغ للشيت (مشترك بين شيت الموديلات وشيت المستخدمين) ----------
 // extraCellsHtml: خلايا إضافية في آخر الصف (مثلاً خلية الإجراءات في شيت الموديلات)
 function appendBlankSheetRow(columns, readOnlyCols, focus = true, extraCellsHtml = '', withIdDup = false) {

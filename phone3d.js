@@ -14,10 +14,13 @@ const PHONE_PARTS = [
     ['camera',  'كاميرا']
 ];
 const PHONE_CAP_IDLE = 'لفّ التليفون بصباعك، أو المسه لتفكيكه';
-const PHONE_CAP_PART = 'المس أي قطعة (أو اسمها) لفكّها لوحدها، ولمسة تانية على القطعة المفكوكة تفتح أسعارها';
 const PHONE_CAP_OPEN = 'لفّ المجسم بصباعك في كل الاتجاهات، والمس قطعة لتحديدها ومرة تانية لفتح أسعارها';
 const THREE_SRC = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
 
+const PHONE_IMGS = {                                   // صور التليفون (في فولدر phone-3d جنب index.html)
+    front: 'phone-3d/phone-front.webp', back: 'phone-3d/phone-back.webp',
+    sideR: 'phone-3d/phone-side-r.png', sideL: 'phone-3d/phone-side-l.png'
+};
 const PHONE_H = 1.65;                                  // ارتفاع التليفون في المشهد
 const P3_UNIT = PHONE_H / 16.23;                       // وحدة المجسّم (16.23 = طول الإطار) ← وحدة المشهد
 const PHONE_Z = 0.15, PHONE_CY = 0.1;                  // مكانه في المشهد
@@ -42,8 +45,6 @@ const P3_KEYS = [
     ['back',    ['ظهر (']],
     ['camera',  ['كاميرا خلفية', 'مستشعر', 'فلاش']]
 ];
-// ترتيب الفك: القطعة دي ما تتفكش إلا لما القطع اللي قدامها (اللي بتغطيها) تكون اتفكّت الأول
-const P3_NEEDS = { screen: [], back: [], camera: ['back'], battery: ['back'], port: ['back'], board: ['back', 'camera'] };
 // القطعة اللي بيتوصّل بيها الخط من اسم كل قسم
 const P3_ANCHOR = { screen: 'شاشة (', board: 'بورد', battery: 'بطارية', port: 'فلاتة شحن', back: 'ظهر (', camera: 'كاميرا خلفية 200MP' };
 
@@ -65,9 +66,20 @@ function phone3dLoadThree() {
     return _threePromise;
 }
 
-// المجسّم الكرتوني بس: مفيش صور حقيقية، التليفون كله متبني بالكود (p3BuildModel) وبيظهر متجمّع وبيتفك للقطع.
+// صور التليفون: لو أي واحدة ناقصة ما بنوقفش العرض، بنكمّل بالمجسّم المبني بالكود
 function phone3dLoadPhotos() {
-    return Promise.resolve((_p3Photos = null));
+    if (_p3Photos !== undefined) return Promise.resolve(_p3Photos);
+    const load = (src) => new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => res(im);
+        im.onerror = () => rej(new Error('img ' + src));
+        im.src = src;
+    });
+    const keys = Object.keys(PHONE_IMGS);
+    return Promise.all(keys.map(k => load(PHONE_IMGS[k]))).then(list => {
+        const o = {}; keys.forEach((k, i) => { o[k] = list[i]; });
+        return (_p3Photos = o);
+    }).catch(() => (_p3Photos = null));
 }
 
 // ---------- نقطة الدخول (من dashboard.js) ----------
@@ -76,13 +88,6 @@ function phone3dSectionHtml() {
         <section class="phone-stage" aria-label="تليفون ثلاثي الأبعاد">
             <div class="hero-phone" id="heroPhone"></div>
             <div class="phone-stage-cap" id="heroPhoneCap">${PHONE_CAP_IDLE}</div>
-            <div class="hp3-bar" id="heroPhoneBar">
-                <button type="button" class="main" data-act="all">فك الكل</button>
-                <button type="button" data-act="one" aria-pressed="false">فك القطعة</button>
-                <button type="button" data-act="labels" aria-pressed="true">المسميات</button>
-                <button type="button" data-act="restore" hidden>رجّع القطعة</button>
-                <button type="button" data-act="asm">تجميع</button>
-            </div>
         </section>`;
 }
 
@@ -100,7 +105,6 @@ function phone3dMount() {
         _p3Pending = null;
         if (!document.body.contains(host)) return;   // الشاشة اتعاد رسمها وإحنا بنحمّل
         _p3 = p3Build(host, photos);
-        p3WireBar(_p3);
         _p3.active = true;
         p3Start();
         if ('IntersectionObserver' in window) {
@@ -160,7 +164,7 @@ function p3BuildModel(photos) {
 
     // خلفية احتياطية للشاشة (بتظهر بس لو صورة الوش مش موجودة)
 const wall=tex(512,1120,(g,w,h)=>{
-  // خلفية شاشة بلون البيج المتناسق مع هوية 3S
+  // خلفية شاشة بلون البيج المتناسق مع هوية ELECTRICITY
   g.fillStyle='#e8dfc8';g.fillRect(0,0,w,h);
   const a=g.createLinearGradient(0,0,w,h);a.addColorStop(0,'rgba(255,255,255,.22)');a.addColorStop(1,'rgba(92,61,39,.05)');g.fillStyle=a;g.fillRect(0,0,w,h);
   // عناصر الواجهة الأساسية فوق الخلفية
@@ -435,7 +439,6 @@ function p3Build(host, photos) {
     const maxZ = Math.max(1, ...model.parts.map(p => Math.abs(p.ex.z)));
     const keyed = {};
     model.parts.forEach(p => {
-        p.sel = 0; p.selT = 0;                           // درجة فك القطعة لوحدها (0..1) وهدفها
         p.exv = p.ex.clone(); p.exv.z *= P3_SPREAD;
         p.delay = 0.25 * (1 - Math.abs(p.ex.z) / maxZ);
         const hit = P3_KEYS.find(([, prefixes]) => prefixes.some(pr => p.name.startsWith(pr)));
@@ -487,7 +490,7 @@ function p3Build(host, photos) {
         b.type = 'button';
         b.className = 'hp3-chip';
         b.textContent = label;
-        b.addEventListener('click', e => { e.stopPropagation(); if (_p3 && _p3.target === 0 && p3Free(_p3)) p3PartTap(k); else p3Open(k); });
+        b.addEventListener('click', e => { e.stopPropagation(); p3Open(k); });
         host.appendChild(b);
         chips[k] = b;
     });
@@ -507,7 +510,7 @@ function p3Build(host, photos) {
         quat: new T.Quaternion(),
         zoom: 1, zoomT: 1, ptrs: new Map(), pinch: null, multi: false,                    // التكبير (بإصبعين أو عجلة الماوس)
         w: 1, h: 1, down: null, ro: null, pad: false, padL: 0, padT: 0, cw: 1, ch: 1,
-        out: new Set(), partMode: false, labels: true, bar: null   // فك القطعة لوحدها، والمسميات
+        prCur: Math.min(window.devicePixelRatio || 1, 1.5), rawLast: 0, fSum: 0, fN: 0, lf: 0, chipW: new Map()
     };
 
     function resize() {
@@ -553,7 +556,7 @@ function p3Build(host, photos) {
         const k = 0.013 / Math.max(1, s.zoom * 0.8 + 0.2);   // لما تكبّر الحركة بتبقى أنعم
         const da = dx * k, db = dy * k;
         const cap = v => Math.max(-4, Math.min(4, v));
-        if (!p3Free(s)) {                             // متجمّع: بنلف التليفون يمين وشمال
+        if (s.target === 0) {                         // متجمّع: بنلف التليفون يمين وشمال
             s.yaw += da;
             s.vel = cap(0.5 * s.vel + 0.5 * (da / dt));
         } else {                                      // مفكوك: يمين/شمال = لفّ حوالين طول المجسم، فوق/تحت = ميل لقدام ولورا
@@ -580,7 +583,7 @@ function p3Build(host, photos) {
     cv.addEventListener('pointercancel', e => endPtr(e, true));
     // الماوس على الكمبيوتر: العجلة بتكبّر لما يكون مفكوك (وهو متجمّع بنسيب الصفحة تتمرر عادي)
     cv.addEventListener('wheel', e => {
-        if (!p3Free(s)) return;
+        if (s.target !== 1) return;
         e.preventDefault();
         s.zoomT = clampZoom(s.zoomT * Math.exp(-e.deltaY * 0.0012));
     }, { passive: false });
@@ -594,7 +597,14 @@ function p3Build(host, photos) {
 // ---------- خروج المجسم المفكوك برّه إطار اللوحة ----------
 // وهو مفكوك: الكانفاس بيكبر لبرّه الإطار (لحد حواف الشاشة يمين وشمال، ونص طول الإطار فوق وتحت)،
 // والكاميرا بتفضل بتعرض نفس الكادر (setViewOffset) فحجم المجسم ما بيتغيّرش، بس بقى مش مقصوص.
+// دقة الرسم: بنحدّها بعدد بكسلات معقول (الكانفاس على الكمبيوتر كبير ومكلّف)، وبتنزل تلقائي لو الجهاز بيعلّق
+const P3_PIXEL_BUDGET = 1.8e6, P3_MIN_RATIO = 0.7;
+function p3FitRatio(s, cw, ch) {
+    const cap = Math.sqrt(P3_PIXEL_BUDGET / Math.max(1, cw * ch));
+    s.renderer.setPixelRatio(Math.max(P3_MIN_RATIO, Math.min(s.prCur, cap)));
+}
 function p3ApplyPad(s) {
+    s.chipW.clear();
     const cv = s.renderer.domElement, w = s.w, h = s.h;
     if (s.pad) {
         const r = s.host.getBoundingClientRect();
@@ -605,6 +615,7 @@ function p3ApplyPad(s) {
         s.cw = w + s.padL + padR; s.ch = h + s.padT * 2;
         cv.style.position = 'absolute'; cv.style.left = -s.padL + 'px'; cv.style.top = -s.padT + 'px';
         cv.style.width = s.cw + 'px'; cv.style.height = s.ch + 'px';
+        p3FitRatio(s, s.cw, s.ch);
         s.renderer.setSize(s.cw, s.ch, false);
         s.camera.aspect = w / h;
         s.camera.setViewOffset(w, h, -s.padL, -s.padT, s.cw, s.ch);
@@ -612,6 +623,7 @@ function p3ApplyPad(s) {
         s.padL = s.padT = 0; s.cw = w; s.ch = h;
         cv.style.position = ''; cv.style.left = ''; cv.style.top = '';
         cv.style.width = ''; cv.style.height = '';
+        p3FitRatio(s, w, h);
         s.renderer.setSize(w, h, false);
         s.camera.clearViewOffset();
         s.camera.aspect = w / h;
@@ -636,9 +648,10 @@ function p3Rotate(s, ay, ax) {
 }
 function p3Pose(s) {
     const T = THREE;
-    const qy = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), s.yaw);
-    const qx = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), s.pitch);
-    s.holder.quaternion.copy(s.quat.copy(qx).multiply(qy));
+    const A = p3Pose._a || (p3Pose._a = { y: new T.Vector3(0, 1, 0), x: new T.Vector3(1, 0, 0), qy: new T.Quaternion(), qx: new T.Quaternion() });
+    A.qy.setFromAxisAngle(A.y, s.yaw);
+    A.qx.setFromAxisAngle(A.x, s.pitch);
+    s.holder.quaternion.copy(s.quat.copy(A.qx).multiply(A.qy));
 }
 
 // اللي اتلمس: في وضع التجميع أي حتة من التليفون (غير الزجاج الشفاف)، وفي وضع الفك القطع المسمّاة بس
@@ -650,7 +663,7 @@ function p3Pick(e) {
         -((e.clientY - rect.top) / rect.height) * 2 + 1
     );
     s.raycaster.setFromCamera(ndc, s.camera);
-    const hits = s.raycaster.intersectObjects(!p3Free(s) ? (s.shell ? s.shell.meshes : s.model.meshes) : s.keyMeshes, false);
+    const hits = s.raycaster.intersectObjects(s.target === 0 ? (s.shell ? s.shell.meshes : s.model.meshes) : s.keyMeshes, false);
     for (const h of hits) {
         const o = h.object;
         if (o.material.opacity < 0.5) continue;           // الزجاج الشفاف: نعدّي منه للي وراه
@@ -662,12 +675,8 @@ function p3Pick(e) {
 function p3Tap(e) {
     const s = _p3; if (!s) return;
     const hit = p3Pick(e);
-    if (!p3Free(s)) {
+    if (s.target === 0) {
         if (hit) p3Explode();
-        return;
-    }
-    if (s.target === 0) {                                // وضع فك القطعة لوحدها
-        if (hit && hit !== 'phone') p3PartTap(hit);
         return;
     }
     if (!hit) { p3Collapse(false); return; }
@@ -682,26 +691,21 @@ function p3SetCaption(text) {
 function p3Explode() {
     const s = _p3; if (!s) return;
     s.target = 1;
-    s.partMode = false; s.out.clear();
     s.init = true;                                       // يروح لزاوية الفك الأولى لحد ما تلمسه
     p3SetPad(s, true);
     s.renderer.domElement.style.touchAction = 'none';   // مفكوك: السحب في كل الاتجاهات للّف (مش للتمرير)
     p3SetCaption(PHONE_CAP_OPEN);
-    p3SyncBar(s);
 }
 
 function p3Collapse(instant) {
     const s = _p3; if (!s) return;
     p3Select(null);
     s.target = 0;
-    s.partMode = false; s.out.clear();
-    s.model.parts.forEach(p => { p.selT = 0; if (instant) p.sel = 0; });
     s.zoomT = 1;
     s.vx = s.vy = 0;
     s.renderer.domElement.style.touchAction = 'pan-y';
     p3SetCaption(PHONE_CAP_IDLE);
     if (instant) { s.ex = 0; p3Apply(s, 0); p3SetPad(s, false); }
-    p3SyncBar(s);
 }
 
 // تظليل القطعة المحددة: توهّج دهبي للخامات اللي بتتضوّى، وتلوين للشاشة (خامة بدون إضاءة)
@@ -722,7 +726,6 @@ function p3Select(key) {
         }));
         if (s.chips[k]) s.chips[k].classList.toggle('active', on);
     });
-    p3SyncBar(s);
 }
 
 function p3Open(key) {
@@ -737,7 +740,7 @@ function p3Smooth(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * 
 // e = درجة الفك (0 متجمّع .. 1 مفكوك): كل قطعة بتتحرك من مكانها الأصلي لمكانها وهي مفكوكة
 function p3Apply(s, e) {
     s.model.parts.forEach(p => {
-        const t = Math.max(p3Smooth((e - p.delay) / (1 - p.delay * 0.9)), p3Smooth(p.sel || 0));
+        const t = p3Smooth((e - p.delay) / (1 - p.delay * 0.9));
         p.g.position.copy(p.exv).multiplyScalar(t).add(p.p0);
     });
     // وهو متجمّع بنشوف جسم الصور، ولما يبدأ الفك بيخفت وتظهر القطع المفصّلة
@@ -765,12 +768,27 @@ function p3Frame(now) {
     const dt = Math.min((now - s.last) / 1000 || 0.016, 0.05);
     s.last = now;
 
+    // لو الجهاز بيعلّق (متوسط الفريم أطول من ~26ms) ننزّل دقة الرسم تدريجياً لحد ما يسلس
+    const raw = now - s.rawLast;
+    s.rawLast = now;
+    if (raw > 0 && raw < 200) {
+        s.fSum += raw; s.fN++;
+        if (s.fN >= 40) {
+            const avg = s.fSum / s.fN;
+            s.fSum = 0; s.fN = 0;
+            if (avg > 26 && s.prCur > P3_MIN_RATIO + 0.01) {
+                s.prCur = Math.max(P3_MIN_RATIO, s.prCur * 0.8);
+                p3ApplyPad(s);
+            }
+        }
+    }
+
     s.ex += (s.target - s.ex) * Math.min(1, dt * 4.5);
     if (Math.abs(s.target - s.ex) < 0.002) s.ex = s.target;
     const e = s.ex;
-    if (s.pad && !p3Free(s) && e < 0.02 && p3MaxSel(s) < 0.02) p3SetPad(s, false);   // خلص التجميع: الكانفاس يرجع لحجم الإطار
+    if (s.pad && s.target === 0 && e < 0.02) p3SetPad(s, false);   // خلص التجميع: الكانفاس يرجع لحجم الإطار
 
-    if (!p3Free(s)) {
+    if (s.target === 0) {
         // متجمّع: الإصبع بيحرّكه، وبعد ما تسيبه بيكمّل بقوة الدفعة وبعدين يهدى لدوران بطيء. والميل بيرجع لصفر.
         if (!s.dragging) {
             s.vel += (0.45 - s.vel) * Math.min(1, dt * 1.2);
@@ -800,12 +818,6 @@ function p3Frame(now) {
     s.zoom += (s.zoomT - s.zoom) * Math.min(1, dt * 10);
     s.camera.position.z = 4.8 / s.zoom;
 
-    s.model.parts.forEach(p => {
-        if (p.sel !== p.selT) {
-            p.sel += (p.selT - p.sel) * Math.min(1, dt * 4.5);
-            if (Math.abs(p.selT - p.sel) < 0.002) p.sel = p.selT;
-        }
-    });
     p3Apply(s, e);
     if (s.shadow) {
         s.shadow.material.opacity = 1 - 0.4 * e;
@@ -816,15 +828,15 @@ function p3Frame(now) {
 }
 
 function p3Labels(s, e) {
-    const partsOn = s.partMode || s.out.size > 0;
-    const showing = s.labels && (e > 0.85 || partsOn);
-    s.back.classList.toggle('show', e > 0.85 || partsOn);
+    const showing = e > 0.85;
+    s.back.classList.toggle('show', showing);
 
-    if (e < 0.02 && !partsOn) {
+    if (e < 0.02) {
         PHONE_PARTS.forEach(([k]) => { s.chips[k].classList.remove('show'); s.lines[k].style.opacity = '0'; });
         return;
     }
 
+    if ((s.lf++ & 1) && e < 0.99) return;   // تحديث الأسماء كل فريمين بس (بيقرا مقاسات من الصفحة وده تقيل)
     const W = s.w, H = s.h;
     const items = PHONE_PARTS.map(([k]) => {
         s.anchors[k].getWorldPosition(s.vec);
@@ -840,7 +852,7 @@ function p3Labels(s, e) {
         let prevEnd = -1e9;
         row.forEach(it => {
             const c = s.chips[it.k];
-            const w = c.offsetWidth || 60;
+            let w = s.chipW.get(it.k); if (!w) { w = c.offsetWidth || 60; s.chipW.set(it.k, w); }
             it.w = w;
             it.cx = Math.max(it.x, prevEnd + w / 2 + 6, w / 2 + 2);
             prevEnd = it.cx + w / 2;
@@ -852,7 +864,7 @@ function p3Labels(s, e) {
         }
         row.forEach(it => {
             const c = s.chips[it.k];
-            const ch = c.offsetHeight || 22;
+            const ch = s.chipW.get(it.k + '_h') || (s.chipW.set(it.k + '_h', c.offsetHeight || 22), c.offsetHeight || 22);
             c.style.left = it.cx + 'px';
             if (ri === 0) { c.style.top = '2px'; c.style.bottom = 'auto'; }
             else { c.style.bottom = '2px'; c.style.top = 'auto'; }
@@ -866,97 +878,6 @@ function p3Labels(s, e) {
             ln.style.opacity = showing ? '1' : '0';
         });
     });
-}
-
-// ---------- فك القطعة لوحدها + أزرار التحكم ----------
-// "حر" = التليفون مش في وضع الدوران التلقائي (مفكوك كله، أو في وضع فك القطعة، أو فيه قطعة مفكوكة)
-function p3Free(s) { return s.target === 1 || s.partMode || s.out.size > 0; }
-function p3MaxSel(s) { let m = 0; s.model.parts.forEach(p => { if (p.sel > m) m = p.sel; }); return m; }
-function p3Label(k) { const it = PHONE_PARTS.find(p => p[0] === k); return it ? it[1] : k; }
-
-// القطع اللي لازم تتفك الأول عشان القطعة دي تتفك (بالترتيب)
-function p3Chain(s, key) {
-    const need = [];
-    (function walk(k) {
-        (P3_NEEDS[k] || []).forEach(r => {
-            if (!s.out.has(r) && !need.includes(r)) { walk(r); need.push(r); }
-        });
-    })(key);
-    return need;
-}
-
-function p3PartMode(on) {
-    const s = _p3; if (!s) return;
-    if (!on) { p3Collapse(false); return; }
-    p3Select(null);
-    s.out.clear();
-    s.target = 0;
-    s.partMode = true;
-    s.model.parts.forEach(p => { p.selT = 0; });
-    s.init = true;
-    p3SetPad(s, true);
-    s.renderer.domElement.style.touchAction = 'none';
-    p3SetCaption(PHONE_CAP_PART);
-    p3SyncBar(s);
-}
-
-function p3PartTap(key) {
-    const s = _p3; if (!s) return;
-    if (s.out.has(key)) {                               // مفكوكة: لمسة تحدّد، والتانية تفتح الأسعار
-        if (s.selected === key) p3Open(key); else p3Select(key);
-        return;
-    }
-    const need = p3Chain(s, key);
-    if (need.length) {
-        p3SetCaption('لفك ' + p3Label(key) + ' فك بالترتيب: ' + need.map(p3Label).join(' ← '));
-        return;
-    }
-    s.out.add(key);
-    (s.keyed[key] || []).forEach(p => { p.selT = 1; });
-    p3Select(key);
-    p3SetCaption('اتفكّت ' + p3Label(key) + ' — المسها تاني لفتح أسعارها، أو "رجّع القطعة"');
-}
-
-function p3PartRestore() {
-    const s = _p3; if (!s) return;
-    const key = s.selected;
-    if (!key || !s.out.has(key)) return;
-    const blockers = [...s.out].filter(k => k !== key && (P3_NEEDS[k] || []).includes(key));
-    if (blockers.length) {
-        p3SetCaption('رجّع الأول: ' + blockers.map(p3Label).join('، '));
-        return;
-    }
-    s.out.delete(key);
-    (s.keyed[key] || []).forEach(p => { p.selT = 0; });
-    p3Select(null);
-    p3SetCaption(PHONE_CAP_PART);
-}
-
-function p3SyncBar(s) {
-    const bar = s && s.bar; if (!bar) return;
-    const one = bar.querySelector('[data-act="one"]');
-    const lab = bar.querySelector('[data-act="labels"]');
-    const res = bar.querySelector('[data-act="restore"]');
-    if (one) one.setAttribute('aria-pressed', s.partMode ? 'true' : 'false');
-    if (lab) lab.setAttribute('aria-pressed', s.labels ? 'true' : 'false');
-    if (res) res.hidden = !(s.selected && s.out.has(s.selected));
-}
-
-function p3WireBar(s) {
-    const bar = document.getElementById('heroPhoneBar');
-    if (!bar) return;
-    s.bar = bar;
-    bar.addEventListener('click', e => {
-        const b = e.target.closest('button[data-act]');
-        if (!b || !_p3) return;
-        const act = b.dataset.act;
-        if (act === 'all') p3Explode();
-        else if (act === 'one') p3PartMode(!_p3.partMode);
-        else if (act === 'labels') { _p3.labels = !_p3.labels; p3SyncBar(_p3); }
-        else if (act === 'restore') p3PartRestore();
-        else if (act === 'asm') p3Collapse(false);
-    });
-    p3SyncBar(s);
 }
 
 function p3Dispose() {

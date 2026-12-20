@@ -8,7 +8,7 @@
     <link rel="icon" type="image/png" href="favicon.png">
     <link rel="apple-touch-icon" href="favicon.png">
         <link rel="manifest" href="manifest.json">
-    <title>3S</title>
+    <title>ELECTRICITY</title>
     <script>
         (function () {
             var t = 'system';
@@ -24,7 +24,7 @@
             var root = document.documentElement;
             function sync() {
                 var dark = root.classList.contains('dark');
-                root.setAttribute('data-theme', dark ? 's3-dark' : 's3-light');
+                root.setAttribute('data-theme', dark ? 'electricity-dark' : 'electricity-light');
                 // لون شريط المتصفح (بيتغيّر مع الوضع)
                 var m = document.querySelector('meta[name="theme-color"]');
                 // لون شريط المتصفح = لون الشريطين (--bar-solid في theme.css)، فبيتغيّر معاهم تلقائي
@@ -76,11 +76,24 @@
     <!-- Supabase -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- SheetJS للتصدير إلى XLSX -->
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script>
+        // مكتبة التصدير (حوالي 0.9 ميجا) بتتحمّل لما حد يدوس "تصدير" بس، مش مع كل فتحة للتطبيق
+        window.__loadXLSX = function () {
+            if (window.XLSX) return Promise.resolve();
+            if (window.__xlsxP) return window.__xlsxP;
+            window.__xlsxP = new Promise(function (res, rej) {
+                var s = document.createElement('script');
+                s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+                s.onload = function () { res(); };
+                s.onerror = function () { window.__xlsxP = null; alert('تعذر تحميل أداة التصدير، تأكد من الاتصال بالإنترنت وجرّب تاني'); rej(new Error('xlsx load failed')); };
+                document.head.appendChild(s);
+            });
+            return window.__xlsxP;
+        };
+    </script>
     <!-- التنسيقات -->
-    <link rel="stylesheet" href="style.css?v=20261107-12">
-    <link rel="stylesheet" href="theme.css?v=20261205-3">
-    <link rel="stylesheet" href="assistant.css?v=20261110-3">
+    <link rel="stylesheet" href="style.css?v=20261217-14">
+    <link rel="stylesheet" href="theme.css?v=20261120-85">
     <style>
         /* ===== تخطيط الكمبيوتر (شاشات 1024px فأكتر) ===== */
         @media (min-width: 1024px) {
@@ -97,11 +110,82 @@
             html body #appContainer .hero-phone { height: min(68dvh, 44rem); }
 
             /* 3) الأقسام في الآخر: 4 مربعات في الصف */
-            html body #appContainer .s3-bento { grid-template-columns: repeat(4, 1fr); gap: 14px; }
+            html body #appContainer .s3-bento { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+            /* الكارت الكبير ما بقاش بياخد صفين (كان بيسيب فراغ جنبه)، وكل الكروت بنفس الارتفاع */
+            html body #appContainer .s3-bento .s3-tile.big { grid-row: auto; }
+            html body #appContainer .s3-bento .s3-tile:not(.wide) { min-height: 14rem; justify-content: flex-end; }
+
+            /* شاشات اختيار القطعة والماركة: 4 كروت في الصف بدل كارتين عملاقين */
+            html body #appContainer .s3-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+            html body #appContainer .s3-grid .s3-tile.has-img:not(.brand-tile) { min-height: 12rem !important; }
             html body #appContainer .s3-hd { margin-inline: 0; }
 
-            /* الشريط السفلي أعرض شوية */
-            html body nav.bottom-nav { width: min(calc(100% - 28px), 640px) !important; }
+            /* ===== الهيدر على الكمبيوتر: كتلة واحدة ثابتة = [اللوجو + الإشعارات | شريط التنقل | الوضع + التحميل] وتحتها البحث ===== */
+            html:has(#appContainer) body { --dk-nav-h: 60px; }
+
+            /* شريط التنقل: ثابت فوق، مسطّح، وفي النص (الجناحين متروكين للوجو والأزرار) */
+            html:has(#appContainer) body main nav.bottom-nav.bottom-nav {
+                order: -1 !important; position: sticky !important; top: 0 !important; bottom: auto !important; left: auto !important; right: auto !important;
+                box-sizing: border-box !important; width: 100% !important; height: var(--dk-nav-h) !important; margin: 0 !important; flex: none !important;
+                display: flex !important; flex-direction: row !important; justify-content: center !important; align-items: center !important; gap: 4px !important;
+                padding: 0 210px 0 170px !important; border-radius: 0 !important;
+                background: var(--rd-surface, #fff) !important; border: 0 !important;
+                box-shadow: 0 1px 0 var(--rd-line, #E3E7EB), 0 10px 18px -16px rgba(0, 0, 0, .35) !important;
+                -webkit-backdrop-filter: none; backdrop-filter: none; z-index: 60;
+            }
+            /* لو في بحث تحته: الخط الفاصل والظل يتنقلوا لآخر الكتلة (عشان يبقوا شيء واحد) */
+            html:has(#appContainer) body main:has(#appContainer .app-search-bar) nav.bottom-nav.bottom-nav { box-shadow: none !important; }
+            html:has(#appContainer) body main nav.bottom-nav.bottom-nav::before { display: none !important; }
+            html:has(#appContainer) body main nav.bottom-nav .bottom-nav-item {
+                flex: 0 0 auto !important; width: auto !important; min-width: 0 !important;
+                display: flex !important; flex-direction: row !important; align-items: center !important; gap: 8px !important;
+                padding: 9px 16px !important; border-radius: 12px !important; color: var(--rd-sub, #5F6B76) !important;
+            }
+            html:has(#appContainer) body main nav.bottom-nav .bottom-nav-item svg { width: 1.3rem !important; height: 1.3rem !important; flex: none; }
+            html:has(#appContainer) body main nav.bottom-nav .bottom-nav-item .bottom-nav-label { font-size: .98rem !important; font-weight: 700 !important; }
+            html:has(#appContainer) body main nav.bottom-nav .bottom-nav-item:hover { background: rgba(127, 140, 150, .12) !important; color: var(--rd-ink, #0E1317) !important; }
+            html:has(#appContainer) body main nav.bottom-nav .bottom-nav-item.rd-on {
+                color: var(--rd-green-ink, #2B6B00) !important; background: rgba(200, 255, 46, .16) !important;
+                box-shadow: inset 0 -3px 0 var(--rd-green, #C8FF2E) !important;
+            }
+            html:has(#appContainer) body main nav.bottom-nav .bottom-nav-item.rd-on svg { transform: none !important; }
+            html:has(#appContainer) body main nav.bottom-nav .s3-mid { order: 0 !important; margin: 0 8px !important; width: 42px !important; height: 42px !important; flex: none !important; border-width: 2px !important; }
+            html:has(#appContainer) body main nav.bottom-nav .s3-mid svg { width: 21px !important; height: 21px !important; }
+            html:has(#appContainer) body main nav.bottom-nav .s3-nbadge { top: 3px; right: 8px; }
+
+            /* اللوجو والإشعارات (يمين) + الوضع الليلي والتحميل (شمال): بيتحطوا فوق نفس صف شريط التنقل */
+            html:has(#appContainer) body main #appContainer .app-topbar.s3-top {
+                position: sticky !important; top: 0 !important; z-index: 70 !important;
+                height: var(--dk-nav-h) !important; min-height: 0 !important;
+                margin: calc(-1 * var(--dk-nav-h)) -1.5rem 0 !important; padding: 0 1.5rem !important;
+                background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important;
+                transform: none !important; pointer-events: none;
+                -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+            }
+            html:has(#appContainer) body main #appContainer .app-topbar.s3-top .navbar { height: 100%; width: 100%; min-height: 0; justify-content: flex-start; }
+            html:has(#appContainer) body main #appContainer .app-topbar.s3-top .navbar > * { pointer-events: auto; }
+            html:has(#appContainer) body main #appContainer .app-topbar.s3-top .topbar-center { flex: 0 0 auto !important; margin-inline-start: 58px; }   /* الجرس ثابت أقصى اليمين، واللوجو جنبه */
+
+            /* البحث: الصف التاني من نفس الكتلة، ثابت تحت شريط التنقل مباشرة */
+            html:has(#appContainer) body main #appContainer .app-search-bar.s3-search {
+                position: sticky !important; top: var(--dk-nav-h) !important; z-index: 65 !important;
+                max-width: none !important; margin: 0 -1.5rem 16px !important; padding: 2px 1.5rem 12px !important;
+                background: var(--rd-surface, #fff) !important; border: 0 !important; border-radius: 0 !important;
+                box-shadow: 0 1px 0 var(--rd-line, #E3E7EB), 0 12px 18px -16px rgba(0, 0, 0, .35) !important;
+            }
+            html:has(#appContainer) body main #appContainer .app-search-bar.s3-search .s3-sbox { max-width: 720px; margin-inline: auto; }
+
+            /* ===== صفحة بيع/شراء القطعة على الكمبيوتر: استغلال العرض بدل تصميم الموبايل ===== */
+            /* عروض التجار: كروت جنب بعض (بدل سحب أفقي) */
+            html body #appContainer .s3-sellers-box { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; overflow: visible !important; scroll-snap-type: none; padding: 4px 0 14px; }
+            html body #appContainer .s3-sellers-box > .s3-seller,
+            html body #appContainer .s3-sellers-box > .nk-seller { flex: initial !important; width: auto; }
+            html body #appContainer .s3-sellers-box > :only-child { max-width: 600px; }
+            html body #appContainer .s3-buy-title small { display: none; }
+            /* باقي الأقسام (توافقات / مجموعات التوافق / تنبيهات): أعمدة جنب بعض */
+            html body #appContainer #mprBox.s3-box { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; align-items: start; align-content: start; }
+            html body #appContainer #mprBox.s3-box > * { grid-column: 1 / -1; order: 0; }
+            html body #appContainer #mprBox.s3-box > .s3-sec { grid-column: auto; order: 2; }
         }
 
         /* دمج الهيدر مع لوحة الإعلانات في كتلة واحدة */
@@ -140,27 +224,9 @@
         /* عنوان لوحة الإعلانات يبقى أبيض على الخلفية الغامقة */
         html body #appContainer .s3-hero .s3-hero-h h3 { color: #FFFFFF !important; }
     </style>
+    <style>nav.bottom-nav:not(:has(.bottom-nav-item)) { display: none !important; }</style>
 </head>
 <body class="h-[100dvh] bg-base-100 text-base-content flex items-center justify-center overflow-hidden">
-
-    <!-- القائمة الجانبية (Sidebar) المخفية افتراضياً -->
-    <div id="sidebarOverlay" onclick="toggleSidebar()" class="fixed inset-0 bg-neutral/60 backdrop-blur-sm z-40 hidden transition-opacity opacity-0 duration-300"></div>
-    <div id="sideMenu" class="fixed top-0 right-0 h-full w-80 max-w-[86vw] shadow-2xl z-50 transform translate-x-full transition-transform duration-300 flex flex-col">
-        <div class="navbar text-white px-4 min-h-16">
-            <div class="flex-1 gap-3">
-                <span class="brand-chip"><img src="logo.png" alt="3S" class="logo-img" draggable="false"></span>
-                <h3 class="side-brand">3S</h3>
-            </div>
-            <button type="button" onclick="toggleSidebar()" class="btn btn-ghost btn-sm btn-circle text-white" aria-label="إغلاق القائمة">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path></svg>
-            </button>
-        </div>
-        <div id="sidebarContent" class="flex-1 overflow-y-auto pt-4"></div>
-        <label class="side-search">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"/></svg>
-            <input type="text" placeholder="بحث" aria-label="بحث في القائمة" oninput="filterSideMenu(this.value)">
-        </label>
-    </div>
 
     <!-- الإطار الرئيسي -->
     <main class="bg-base-100 w-full h-[100dvh] p-0 flex flex-col overflow-hidden">
@@ -174,38 +240,54 @@
   </main>
 
     <!-- ملفات الجافاسكريبت (الترتيب مهم) -->
+       <script src="native-speech.js?v=20261205-1"></script>
     <script src="config.js?v=20261101-1"></script>
-    <script src="utils.js?v=20261203-1"></script>
-    <script src="layout.js?v=20261203-26"></script>
+    <script src="utils.js?v=20261208-3"></script>
+    <script src="layout.js?v=20261217-11"></script>
+    <script src="notifications.js?v=20261217-3"></script>
+    <script src="push.js?v=20261218-3"></script>
+    <script src="orders-flow.js?v=20261218-7"></script>
+    <script src="staff.js?v=20261209-1"></script>
+    <script src="profile-photo.js?v=20261217-1"></script>
 
-    <script src="app-device.js?v=20261108-1"></script>
     <script src="auth.js?v=20261108-14"></script>
     <script src="signup.js?v=20261203-1"></script>
-    <script src="dashboard.js?v=20261203-3"></script>
+    <script src="group-images.js?v=20261210-7"></script>
+    <script src="dashboard.js?v=20261231-104"></script>
     <script src="hero.js?v=20261203-2"></script>
-    <script src="phone3d.js?v=20261205-3"></script>
-    <script src="welcome.js?v=20261107-8"></script>
-    <script src="account-settings.js?v=20261108-5"></script>
+    <script src="phone3d.js?v=20261217-9"></script>
+    <script src="welcome.js?v=20261208-1"></script>
     <!-- مركز البيانات (متقسم لـ 10 ملفات، الترتيب مهم: core الأول) -->
-    <script src="1-data-center-core.js?v=20261106-1"></script>
-    <script src="2-data-center-menu.js?v=20261107-1"></script>
-    <script src="3-data-center-users.js?v=20261108-1"></script>
-    <script src="4-data-center-models.js?v=20261106-1"></script>
-    <script src="5-data-center-compat-groups.js?v=20261106-1"></script>
-    <script src="6-data-center-compat.js?v=20261106-1"></script>
-    <script src="7-data-center-alerts.js?v=20261106-1"></script>
-    <script src="8-data-center-brands.js?v=20261106-1"></script>
-    <script src="9-data-center-spare-parts.js?v=20261106-1"></script>
-    <script src="10-data-center-partitions.js?v=20261106-1"></script>
+    <script src="1-data-center-core.js?v=20261217-14"></script>
+    <script src="2-data-center-menu.js?v=20261229-1"></script>
+    <script src="3-data-center-users.js?v=20261231-103"></script>
+    <script src="4-data-center-models.js?v=20261231-103"></script>
+    <script src="5-data-center-compat-groups.js?v=20261231-103"></script>
+    <script src="6-data-center-compat.js?v=20261231-103"></script>
+    <script src="7-data-center-alerts.js?v=20261231-103"></script>
+    <script src="8-data-center-brands.js?v=20261231-103"></script>
+    <script src="9-data-center-spare-parts.js?v=20261231-103"></script>
+    <script src="10-data-center-partitions.js?v=20261231-103"></script>
+    <script src="11-data-center-dashboard.js?v=20261231-1"></script>
+    <script src="12-data-center-product.js?v=20261229-2"></script>
+    <script src="13-data-center-party.js?v=20261229-1"></script>
+    <script src="14-data-center-more.js?v=20261230-1"></script>
+    <script src="15-compat-workbench.js?v=20261231-105"></script>
+    <script src="16-compat-net.js?v=20261231-106"></script>
+    <script src="17-brand-page.js?v=20261231-107"></script>
+    <script src="market-signals.js?v=20261215-2"></script>
+    <script src="market-opportunities.js?v=20261215-1"></script>
+    <script src="market-alerts.js?v=20261216-1"></script>
     <script src="general-settings.js?v=20261107-2"></script>
-    <script src="friends.js?v=20261120-6"></script>
-    <script src="nav-motion.js?v=20261120-13"></script>
-    <script src="my-products.js?v=20261122-2"></script>
+    <script src="nav-motion.js?v=20261218-41"></script>
+    <script src="my-products.js?v=20261231-103"></script>
     <script src="operation-center.js?v=20261107-1"></script>
     <script src="profile.js?v=20261106-1"></script>
-    <script src="assistant.js?v=20261110-3"></script>
-        <script src="main.js?v=20261101-1"></script>
-    <script src="contrast-guard.js?v=20261205-1"></script>
+    <script src="identity.js?v=20261217-11"></script>
+    <script src="tracker.js?v=20261214-1"></script>
+    <script src="browse-log.js?v=20261214-1"></script>
+        <script src="main.js?v=20261208-2"></script>
+            <script src="contrast-guard.js?v=20261217-11"></script>
     <script>
         // تسجيل الـ service worker: بيخلي التطبيق يفتح ويتحدّث حتى لو مفيش نت (بعد أول زيارة بنت شغال)
         if ('serviceWorker' in navigator) {
@@ -232,5 +314,7 @@
             });
         }
     </script>
+   <link rel="stylesheet" href="redesign.css?v=20261231-2">
+<script src="redesign.js?v=20261206-3"></script>
 </body>
 </html>

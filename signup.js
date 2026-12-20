@@ -23,7 +23,7 @@ function renderSignupScreen() {
     document.getElementById('appContainer').innerHTML = `
         <div class="auth-screen">
             <div class="auth-hero teal-floral">
-                <div class="brand"><span class="brand-chip">${logoImg()}</span><span>3S</span></div>
+                <div class="brand"><span class="brand-chip">${logoImg()}</span><span>ELECTRICITY</span></div>
             </div>
             <div class="auth-card" style="max-height:calc(100dvh - 140px);overflow-y:auto">
                 <div class="auth-avatar">${uiIcon('user', 'w-9 h-9')}</div>

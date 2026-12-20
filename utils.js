@@ -3,7 +3,7 @@
     if (typeof document === 'undefined' || document.getElementById('s3-utils-style')) return;
     var css = [
         ':root{--s3-g:#C8F000;--s3-y:#FFD400;--s3-grad:linear-gradient(135deg,#C8F000,#FFD400);--s3-on:#0B0B0B;--s3-ink:#111111;--s3-sub:#6B6B60;--s3-line:#E8E8E0;--s3-card:#F7F7F2;--s3-t:#6F8A00;--s3-soft:#F6FADB}',
-        'html.dk,html.dark,html[data-theme="dark"],html[data-theme="night"],html[data-theme="dim"],html[data-theme="s3-dark"]{--s3-ink:#F5F5F5;--s3-sub:#9A9A9A;--s3-line:#2A2A2A;--s3-card:#161616;--s3-t:#C8F000;--s3-soft:#26260F}',
+        'html.dk,html.dark,html[data-theme="dark"],html[data-theme="night"],html[data-theme="dim"],html[data-theme="electricity-dark"]{--s3-ink:#F5F5F5;--s3-sub:#9A9A9A;--s3-line:#2A2A2A;--s3-card:#161616;--s3-t:#C8F000;--s3-soft:#26260F}',
         /* كارت القائمة الموحّد (القائمة + حسابي + أي شاشة قوائم) */
         'button.s3-mrow.menu-list-card{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:12px 14px;border-radius:22px;border:1px solid var(--s3-line);background:var(--s3-card);background-image:none;color:var(--s3-ink);text-align:start;cursor:pointer;box-shadow:0 12px 26px -20px rgba(0,0,0,.4);transition:.2s}',
         'button.s3-mrow.menu-list-card:active{border-color:var(--s3-g);box-shadow:0 0 0 1px var(--s3-g),0 10px 24px -14px var(--s3-g);transform:scale(.99)}',
@@ -77,7 +77,7 @@ function boltMarkSvg() {
 
 // لوجو الموقع (صورة logo.png)
 function logoImg(cls = '') {
-    return `<img src="logo.png" alt="3S" class="logo-img ${cls}" draggable="false">`;
+    return `<img src="logo.png" alt="ELECTRICITY" class="logo-img ${cls}" draggable="false">`;
 }
 
 // ================= دوال مساعدة: المحافظات والمناطق والنطاقات =================
@@ -162,6 +162,7 @@ function closeSidebar() {
 function toggleSidebar() {
     const sidebar = document.getElementById('sideMenu');
     const overlay = document.getElementById('sidebarOverlay');
+    if (!sidebar || !overlay) return;   // القايمة الجانبية اتشالت من الموقع
 
     if (sidebar.classList.contains('translate-x-full')) {
         sidebar.classList.remove('translate-x-full');
@@ -368,6 +369,7 @@ function emptyTableRowHtml(colspan, message) {
 // هنا بنسجّل كل شاشة جديدة في history المتصفح، ولما تدوس رجوع بنشغّل زر "رجوع" بتاع الشاشة الحالية.
 (function setupBackNavigation() {
     const container = document.getElementById('appContainer');
+
     if (!container || !window.history || !history.pushState) return;
 
     const SID = String(Date.now()) + Math.random().toString(36).slice(2);
@@ -406,6 +408,10 @@ function emptyTableRowHtml(colspan, message) {
             toggleSidebar();
             return true;
         }
+        const ov = document.querySelector('.s3-nov, .ofx-ov');
+        if (ov) { ov.remove(); return true; }
+        const ad = document.querySelector('.s3-aov.on');
+        if (ad) { ad.classList.remove('on'); return true; }
         return false;
     }
 
@@ -424,6 +430,7 @@ function emptyTableRowHtml(colspan, message) {
 
     function isBackButton(btn) {
         // يقبل "رجوع" لوحدها أو "رجوع لمركز البيانات" / "رجوع للماركات" (أول كلمة رجوع/عودة/السابق)
+        if (btn.getAttribute('aria-label') === 'رجوع') return true;
         return /^(رجوع|عودة|السابق)(\s|$)/.test((btn.textContent || '').replace(/\s+/g, ' ').trim());
     }
     function currentBackButton() {
@@ -478,6 +485,28 @@ function emptyTableRowHtml(colspan, message) {
         }
     }, true);
 
+    function exitToast() {
+        const t = document.createElement('div');
+        t.textContent = 'اضغط رجوع مرة تانية للخروج';
+        t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:100000;background:#0B0B0B;color:#C8F000;padding:10px 18px;border-radius:16px;font-weight:800;white-space:nowrap';
+        document.body.appendChild(t);
+        setTimeout(function () { t.remove(); }, 2000);
+    }
+
+    // زر الرجوع في تطبيق الـ APK
+    const nativeApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    let lastExit = 0;
+    if (nativeApp) {
+        nativeApp.addListener('backButton', function () {
+            if (closeTopOverlay()) return;
+            if (navDepth > 0) { history.back(); return; }
+            if (!isHomeScreen()) { renderMainDashboard(); return; }
+            if (Date.now() - lastExit < 2000) { nativeApp.exitApp(); return; }
+            lastExit = Date.now();
+            exitToast();
+        });
+    }
+
     window.addEventListener('popstate', function (e) {
         if (ignoreNextPop) { ignoreNextPop = false; return; }
         const st = e.state;
@@ -489,7 +518,7 @@ function emptyTableRowHtml(colspan, message) {
             return;
         }
 
-        if (st.base) { history.back(); return; }   // رجوع من الرئيسية: نخرج من الموقع
+        if (st.base) { guardAdded = false; navDepth = 0; exitToast(); return; }
         if (st.d >= navDepth) return;
         navDepth = st.d;
         pendingBack = true;

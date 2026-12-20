@@ -86,7 +86,7 @@ html.dark {
 }
 
 /* توكنز daisyUI — الوضع الداكن */
-[data-theme="s3-dark"] {
+[data-theme="electricity-dark"] {
     --p: 93% 0.22 125;       /* ليموني */
     --pc: 18% 0.01 245;
     --s: 30% 0.02 245;
@@ -102,7 +102,7 @@ html.dark {
 }
 
 /* توكنز daisyUI — الوضع الفاتح */
-[data-theme="s3-light"] {
+[data-theme="electricity-light"] {
     --p: 25% 0.015 245;      /* سلات غامق */
     --pc: 98% 0.003 245;
     --s: 95.5% 0.005 250;
@@ -117,7 +117,7 @@ html.dark {
     --bc: 18% 0.01 245;
 }
 
-[data-theme="s3-light"], [data-theme="s3-dark"] {
+[data-theme="electricity-light"], [data-theme="electricity-dark"] {
     --rounded-box: var(--r);
     --rounded-btn: var(--r);
     --rounded-badge: var(--r);
@@ -1107,30 +1107,6 @@ html.dark .hp3-lines line { stroke: rgba(200, 255, 46, .7); }
     border-color: transparent;
 }
 .hp3-fail { padding: 2rem 1rem; text-align: center; font-size: .8rem; opacity: .8; }
-
-/* شريط أزرار المجسم: فك الكل / فك القطعة / المسميات / رجّع القطعة / تجميع */
-.hp3-bar {
-    position: relative;
-    display: flex; flex-wrap: wrap; gap: .3rem; justify-content: center;
-    margin: 0 .75rem .9rem; padding: .3rem;
-    border-radius: 16px;
-    background: var(--card); border: 1px solid var(--line);
-    direction: rtl;
-}
-.hp3-bar button {
-    font: inherit; font-size: .78rem; font-weight: 700; cursor: pointer;
-    padding: .38rem .8rem; border-radius: 12px;
-    color: var(--ink); background: transparent; border: 1px solid transparent;
-    transition: background .2s, color .2s, border-color .2s;
-}
-.hp3-bar button[hidden] { display: none !important; }
-.hp3-bar button.main { background: linear-gradient(135deg, #1C232A, #0E1317); color: #fff; }
-.hp3-bar button[aria-pressed="true"] { border-color: var(--t); }
-.hp3-bar button:active { transform: scale(.96); }
-html.dark .hp3-bar { background: #161D23; border-color: #26303A; }
-html.dark .hp3-bar button { color: #EEF2F5; }
-html.dark .hp3-bar button.main { background: #C8FF2E; color: #0E1317; }
-html.dark .hp3-bar button[aria-pressed="true"] { border-color: #C8FF2E; color: #C8FF2E; }
 
 @media (min-width: 900px) {
     .phone-stage { border-radius: var(--r); }

@@ -1,0 +1,305 @@
+// صفحة الماركة (17) - بتتحمّل بعد 16-compat-net.js
+// المرحلة 1: هيكل صفحة الماركة (عرض). المرحلة 2: صفحة قطعة الشاشة (أجهزة ناقصة + بناء مجموعة بإيدك).
+// بتظهر كزرار "صفحة الماركة (تجريبي)" فوق شاشة اختيار القطعة، والشاشات القديمة زي ما هي.
+// الكتابة الوحيدة في الملف ده هي حفظ مجموعة بإيدك (compat_admin_save_group)، بنفس دالة الشاشة الحالية.
+// للتراجع عن الملف كله: امسح سطر <script> بتاعه من index.html.
+(function () {
+    'use strict';
+    if (typeof cadmPartsScreen !== 'function' || typeof cadmShell !== 'function' || typeof cadmEl !== 'function') return;
+
+    // القطع المدعومة في الصفحة (الشاشة الأول، وبعدها البطارية)
+    const PARTS = [
+        { key: 'screen', name: 'الشاشة', net: true },
+        { key: 'battery', name: 'البطارية', net: false }   // بحث البطارية في المرحلة 5
+    ];
+
+    // ---------- منطق نقي (بيتجرب لوحده) ----------
+    const pctOf = (total, missing) => (total ? Math.round(((total - missing) / total) * 100) : 100);
+    const level = pct => (pct >= 90 ? 'ok' : pct >= 60 ? 'mid' : 'bad');
+
+    // يجمع تغطية قطعة على ماركات الصفحة (أو ماركة واحدة لو فيه فلتر)
+    function partStats(cov, brands, partKey) {
+        let total = 0, covered = 0;
+        (cov || []).filter(r => brands.includes(r.brand)).forEach(r => {
+            total += r.total || 0;
+            covered += ((r.covered || {})[partKey]) || 0;
+        });
+        const missing = Math.max(total - covered, 0);
+        return { total, covered, missing, pct: pctOf(total, missing) };
+    }
+    // يعدّ اقتراحات النت بحالتها لقطعة وماركات
+    function netCounts(summary, brands, partKey) {
+        const out = { suggested: 0, approved: 0, published: 0, rejected: 0 };
+        (summary || []).filter(r => r.part === partKey && brands.includes(r.brand))
+            .forEach(r => { if (r.status in out) out[r.status] += r.n || 0; });
+        return out;
+    }
+    // الخطوة الجاية: أول حاجة مطلوبة بالترتيب
+    function nextStep(parts) {
+        for (const p of parts) if (p.net && p.sug) return { text: 'راجع ' + p.sug + ' اقتراح (' + p.name + ')', part: p.key, kind: 'review' };
+        for (const p of parts) if (p.net && p.appr) return { text: 'انشر ' + p.appr + ' مجموعة معتمدة (' + p.name + ')', part: p.key, kind: 'publish' };
+        for (const p of parts) if (p.missing) return { text: 'ابدأ بالأجهزة الناقصة (' + p.name + ': ' + p.missing + ')', part: p.key, kind: 'gaps' };
+        return null;
+    }
+    window.cbpLogic = { pctOf, level, partStats, netCounts, nextStep };
+
+    // ---------- الشكل ----------
+    function injectStyle() {
+        if (document.getElementById('cbp-style')) return;
+        const s = document.createElement('style');
+        s.id = 'cbp-style';
+        s.textContent =
+            '.cbp-bar{height:10px;border-radius:999px;background:var(--s3-soft);overflow:hidden;margin-top:8px}' +
+            '.cbp-bar>i{display:block;height:100%;border-radius:999px;transition:width .3s}' +
+            '.cbp-ok>i{background:#2FB67C}.cbp-mid>i{background:#E9B949}.cbp-bad>i{background:#E2574C}' +
+            '.cbp-card{border:1px solid var(--s3-line);border-radius:18px;background:var(--s3-card);padding:14px;margin-top:12px}' +
+            '.cbp-top{display:flex;justify-content:space-between;align-items:center;gap:8px}' +
+            '.cbp-big{font-weight:900;font-size:1.05rem;color:var(--s3-ink)}' +
+            '.cbp-pct{font-weight:900;font-size:1.3rem}' +
+            '.cbp-ok-t{color:#2FB67C}.cbp-mid-t{color:#E9B949}.cbp-bad-t{color:#E2574C}' +
+            '.cbp-stats{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}' +
+            '.cbp-chip{display:inline-block;padding:4px 10px;border-radius:999px;background:var(--s3-soft);color:var(--s3-ink);font-size:.76rem;font-weight:700}' +
+            '.cbp-next{width:100%;margin-top:12px;padding:14px;font-size:1rem;font-weight:900}' +
+            '.cbp-sentence{margin-top:6px;font-size:.9rem;color:var(--s3-sub)}';
+        (document.head || document.documentElement).appendChild(s);
+    }
+    const btn = (label, onclick, cls) => cadmEl('button', { type: 'button', className: 'cadm-btn' + (cls ? ' ' + cls : ''), textContent: label, onclick });
+
+    async function readRpc(fn) {
+        const { data, error } = await supabaseClient.rpc(fn, { p_user_id: currentUserId });
+        if (error) throw new Error(error.message);
+        return typeof data === 'string' ? JSON.parse(data) : data;
+    }
+
+    // ---------- الصفحة ----------
+    async function brandPage(filter) {
+        injectStyle();
+        const fam = cadm.fam;
+        const box = cadmShell('cadmPartsScreen()', 'صفحة الماركة <span style="color:var(--s3-t)">(' + escapeHtmlValue(fam.name) + ')</span>');
+        const brands = filter ? [filter] : fam.slugs;
+
+        let cov, sum;
+        try {
+            cov = (await readRpc('compat_admin_coverage')) || [];
+        } catch (e) {
+            box.innerHTML = '<div class="s3-sec"><div class="s3-errt">تعذر جلب نسبة الاكتمال: ' + escapeHtmlValue(e.message) + '</div></div>';
+            return;
+        }
+        try { sum = (await readRpc('compat_net_summary')) || []; } catch (e) { sum = []; }   // لو المرحلة 1 مش متطبقة نكمل من غيرها
+
+        const parts = PARTS.map(p => {
+            const st = partStats(cov, brands, p.key), nc = netCounts(sum, brands, p.key);
+            return Object.assign({}, p, st, { sug: nc.suggested, appr: nc.approved, pub: nc.published });
+        });
+        box.innerHTML = '';
+
+        // فلتر الماركة (لو العائلة فيها أكتر من ماركة)
+        if (fam.brands.length > 1) {
+            const chips = cadmEl('div', { className: 's3-chips' });
+            chips.append(btn('الكل', () => brandPage(null), filter ? '' : 'pri'));
+            fam.brands.forEach(b => chips.append(btn(b.name, () => brandPage(b.slug), filter === b.slug ? 'pri' : '')));
+            box.append(chips);
+        }
+
+        // الجملة الواضحة
+        const screen = parts[0];
+        box.append(cadmEl('div', { className: 'cbp-sentence', textContent: screen.missing
+            ? 'لسه ' + screen.missing + ' جهاز من غير مجموعة شاشة'
+            : 'كل أجهزة الشاشة ليها مجموعات' }));
+
+        // الخطوة الجاية
+        const step = nextStep(parts);
+        if (step) {
+            const go = btn('الخطوة الجاية: ' + step.text, () => {
+                // مؤقتًا: بنوجّه للشاشات الحالية لحد ما المراحل 2 و3 و4 تتبني جوه الصفحة
+                cadm.partObj = cadm.parts.find(x => x.key === step.part) || cadm.partObj;
+                if (step.kind === 'gaps' && step.part === 'screen') return partPage('screen', filter);
+                if (step.kind === 'gaps' && cadm.partObj) return cadmTableScreen();
+                if (typeof cadmNetScreen === 'function' || typeof window.cadmNetScreen === 'function') return window.cadmNetScreen();
+            }, 'pri cbp-next');
+            box.append(go);
+        } else {
+            box.append(cadmEl('div', { className: 'cadm-msg', textContent: 'مفيش حاجة مطلوبة دلوقتي.' }));
+        }
+
+        // كروت القطع
+        parts.forEach(p => {
+            const lv = level(p.pct);
+            const card = cadmEl('div', { className: 'cbp-card' });
+            card.append(cadmEl('div', { className: 'cbp-top' }, [
+                cadmEl('span', { className: 'cbp-big', textContent: p.name }),
+                cadmEl('span', { className: 'cbp-pct cbp-' + lv + '-t', textContent: p.pct + '%' })]));
+            const bar = cadmEl('div', { className: 'cbp-bar cbp-' + lv }, [cadmEl('i')]);
+            bar.firstChild.style.width = p.pct + '%';
+            card.append(bar);
+            const stats = cadmEl('div', { className: 'cbp-stats' });
+            stats.append(cadmEl('span', { className: 'cbp-chip', textContent: 'ناقص ' + p.missing + ' من ' + p.total }));
+            if (p.net) {
+                stats.append(cadmEl('span', { className: 'cbp-chip', textContent: 'مقترح ' + p.sug }));
+                stats.append(cadmEl('span', { className: 'cbp-chip', textContent: 'معتمد ولسه ماتنشرش ' + p.appr }));
+            } else {
+                stats.append(cadmEl('span', { className: 'cbp-chip', textContent: 'البحث من النت للبطارية قريبًا' }));
+            }
+            card.append(stats);
+            const openOld = () => { cadm.partObj = cadm.parts.find(x => x.key === p.key) || cadm.partObj; cadmTableScreen(); };
+            card.append(cadmEl('div', { className: 'cadm-row' }, p.key === 'screen'
+                ? [btn('افتح ' + p.name, () => partPage('screen', filter), 'pri'), btn('الجدول الحالي', openOld)]
+                : [btn('افتح جدول ' + p.name, openOld)]));
+            card.lastChild.style.marginTop = '10px';
+            box.append(card);
+        });
+
+        box.append(cadmEl('div', { className: 'cadm-hint', textContent: 'الأرقام من نفس دوال التغطية والمزامنة الحالية.' }));
+    }
+
+    // ---------- المرحلة 2: صفحة قطعة الشاشة ----------
+    const LIST_MAX = 100;
+    const kn = s => String(s || '').toLowerCase().replace(/[\s\-_]+/g, '');
+    const mkey = (b, m) => b + '|' + kn(m);
+
+    async function partPage(partKey, filter) {
+        injectStyle();
+        const fam = cadm.fam, partName = (PARTS.find(x => x.key === partKey) || {}).name || partKey;
+        const wb = window.cwcWb;
+        const brands = filter ? fam.brands.filter(b => b.slug === filter) : fam.brands;
+        const multi = fam.brands.length > 1;
+        const box = cadmShell('cbpOpen()', 'صفحة ' + escapeHtmlValue(partName) + ' <span style="color:var(--s3-t)">(' + escapeHtmlValue(fam.name) + ')</span>');
+        if (!wb) { box.innerHTML = '<div class="s3-sec"><div class="s3-errt">ملف 15-compat-workbench.js مش متحمّل، فمفيش بناء مجموعات هنا.</div></div>'; return; }
+
+        let gaps = [], groups = [], q = '', brandSel = '';
+        const picked = new Map(), rowEls = new Map();
+        const msg = cadmEl('div'); msg.style.display = 'none';
+        const show = (t, err) => { msg.textContent = t; msg.className = 'cadm-msg' + (err ? ' err' : ''); msg.style.display = t ? '' : 'none'; };
+        const sec = (n, title, extra) => {
+            const h = cadmEl('div', { className: 's3-sec-h' }, [cadmEl('b', { textContent: n + '. ' + title })].concat(extra ? [extra] : []));
+            return cadmEl('div', { className: 's3-sec' }, [h]);
+        };
+
+        // 1) الأجهزة الناقصة
+        const cnt = cadmEl('span', { className: 's3-count', textContent: '0' });
+        const s1 = sec(1, 'الأجهزة الناقصة', cnt);
+        const search = cadmEl('input', { className: 'cadm-in', placeholder: 'ابحث باسم الجهاز' });
+        search.style.width = '100%';
+        const brandBar = cadmEl('div', { className: 's3-chips' });
+        const list = cadmEl('div');
+        const info = cadmEl('div', { className: 'cadm-hint' });
+        const selAll = btn('تحديد الظاهر', () => { shown().slice(0, LIST_MAX).forEach(r => picked.set(mkey(r.brand, r.model), r)); paint(); });
+        const clr = btn('إلغاء التحديد', () => { picked.clear(); paint(); });
+        const tools = cadmEl('div', { className: 'cadm-row' }, [selAll, clr]); tools.style.margin = '8px 0';
+        s1.append(search, brandBar, tools, info, list);
+
+        // 2) اقتراحات النت (بتتفعّل في المرحلة 3)
+        const sugLine = cadmEl('div', { className: 'cadm-hint', textContent: 'جاري الحساب...' });
+        const s2 = sec(2, 'اقتراحات النت');
+        s2.append(sugLine, cadmEl('div', { className: 'cadm-row' }, [btn('افتح شاشة اقتراحات النت', () => { if (window.cadmNetScreen) window.cadmNetScreen(); })]));
+        s2.lastChild.style.marginTop = '8px';
+
+        // 3) بناء مجموعة بإيدك
+        const nameIn = cadmEl('input', { className: 'cadm-in', placeholder: 'اسم المجموعة (لو فاضي بيتولّد لوحده)' });
+        const newBtn = btn('مجموعة جديدة من المحدد', () => commit(wb.planNew({ selected: [...picked.values()], name: nameIn.value, groups, isBattery: false })), 'pri');
+        const addSel = cadmEl('select', { className: 'cadm-in' });
+        const addBtn = btn('ضيف لمجموعة', () => commit(wb.planAdd({ selected: [...picked.values()], group: groups.find(g => g.group === addSel.value) })));
+        const s3 = sec(3, 'بناء مجموعة بإيدك');
+        s3.append(cadmEl('div', { className: 'cadm-hint', textContent: 'علّم أجهزة من الخطوة 1، وبعدين اعمل مجموعة جديدة أو ضيفها على مجموعة موجودة.' }),
+            cadmEl('div', { className: 'cadm-row' }, [nameIn, newBtn, addSel, addBtn]));
+        s3.lastChild.style.marginTop = '8px';
+
+        // 4) النشر (بتتفعّل في المرحلة 4)
+        const pubLine = cadmEl('div', { className: 'cadm-hint', textContent: 'جاري الحساب...' });
+        const s4 = sec(4, 'النشر على الموقع');
+        s4.append(pubLine, cadmEl('div', { className: 'cadm-row' }, [btn('افتح معاينة المزامنة', () => { if (typeof cadmSyncScreen === 'function') cadmSyncScreen(); })]));
+        s4.lastChild.style.marginTop = '8px';
+
+        box.innerHTML = '';
+        box.append(msg, s1, s2, s3, s4);
+
+        const shown = () => (wb.filterGaps(gaps, q, brandSel) || []);
+        function paint() {
+            rowEls.forEach((el, k) => { el.firstChild.checked = picked.has(k); });
+            info.textContent = picked.size ? 'محدد: ' + picked.size : '';
+            newBtn.disabled = addBtn.disabled = !picked.size;
+        }
+        function draw() {
+            cnt.textContent = String(gaps.length);
+            brandBar.innerHTML = '';
+            if (multi) [['', 'الكل']].concat(brands.map(b => [b.slug, b.name])).forEach(([slug, label]) =>
+                brandBar.append(btn(label, () => { brandSel = slug; draw(); }, brandSel === slug ? 'pri' : '')));
+            list.innerHTML = ''; rowEls.clear();
+            const vis = shown();
+            vis.slice(0, LIST_MAX).forEach(r => {
+                const k = mkey(r.brand, r.model);
+                const cb = cadmEl('input', { type: 'checkbox' });
+                cb.addEventListener('change', () => { if (cb.checked) picked.set(k, r); else picked.delete(k); paint(); });
+                const find = btn('ابحث عنه', () => {}); find.disabled = true; find.title = 'بيتفعّل في المرحلة 3';
+                const row = cadmEl('label', { className: 's3-row' }, [cb,
+                    cadmEl('span', { className: 's3-rt', textContent: r.model + (multi ? ' · ' + cadmBrandName(r.brand) : ''), dir: 'auto' }), find]);
+                row.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:6px';
+                row.querySelector('span').style.flex = '1';
+                rowEls.set(k, row);
+                list.append(row);
+            });
+            if (!gaps.length) list.append(cadmEl('div', { className: 's3-note', textContent: 'كل الأجهزة ليها مجموعة' }));
+            else if (!vis.length) list.append(cadmEl('div', { className: 's3-note', textContent: 'مفيش نتيجة للبحث' }));
+            if (vis.length > LIST_MAX) list.append(cadmEl('div', { className: 'cadm-hint', textContent: '... و' + (vis.length - LIST_MAX) + ' كمان. ضيّق البحث تلاقيهم.' }));
+            addSel.innerHTML = '';
+            addSel.append(cadmEl('option', { value: '', textContent: 'اختار مجموعة...' }));
+            groups.filter(g => g.members.some(m => fam.slugs.includes(m.brand))).forEach(g => addSel.append(cadmEl('option', { value: g.group, textContent: g.group })));
+            paint();
+        }
+        search.addEventListener('input', () => { q = search.value; draw(); });
+
+        async function commit(plan) {
+            if (!plan.ok) return show(plan.error, true);
+            const names = plan.members.length;
+            if (!confirm((plan.old ? 'هتضيف على مجموعة "' + plan.name + '"' : 'هتحفظ مجموعة جديدة "' + plan.name + '"') + ' (' + names + ' جهاز).\nتكمّل؟')) return;
+            try {
+                const res = await cadmRpc('compat_admin_save_group', { p_part: partKey, p_group: plan.name, p_members: plan.members, p_old_group: plan.old }, 'حفظ المجموعة');
+                picked.clear(); nameIn.value = '';
+                await reload();
+                show(String(res || 'تم الحفظ'));
+            } catch (e) { /* cadmRpc بيعرض السبب */ }
+        }
+
+        async function reload() {
+            try {
+                const [g, ...ls] = await Promise.all([
+                    cadmRpc('compat_admin_list', { p_part: partKey }, 'جلب المجموعات'),
+                    ...brands.map(b => cadmRpc('compat_admin_gaps', { p_brand: b.slug, p_kind: partKey }, 'جلب الأجهزة الناقصة')
+                        .then(rows => (rows || []).map(r => ({ brand: b.slug, model: r.model }))))
+                ]);
+                groups = g || [];
+                cadm.groupsAll = groups;       // المزامنة التلقائية بتقرا منها
+                gaps = [].concat(...ls);
+                picked.forEach((r, k) => { if (!gaps.some(x => mkey(x.brand, x.model) === k)) picked.delete(k); });
+            } catch (e) { return show(e.message || 'حدث خطأ', true); }
+            draw();
+            // أرقام الخطوتين 2 و4 (قراءة فقط)
+            const slugs = brands.map(b => b.slug);
+            readRpc('compat_net_summary').then(sum => {
+                const c = netCounts(sum, slugs, partKey);
+                sugLine.textContent = 'مقترح ' + c.suggested + ' · معتمد ولسه ماتنشرش ' + c.approved + ' · منشور ' + c.published;
+            }).catch(() => { sugLine.textContent = 'مش قادر أجيب الأرقام'; });
+            readRpc('compat_sync_preview').then(rows => {
+                const n = (rows || []).filter(r => slugs.includes(r.brand) && r.part === partKey)
+                    .reduce((a, r) => a + (r.action !== 'ok' ? 1 : 0) + (r.new_models || 0) + (r.to_write || 0) + (r.to_clear || 0), 0);
+                pubLine.textContent = n ? 'فيه ' + n + ' تغيير معلّق لسه ما اتزامنش على الموقع.' : 'كل حاجة متزامنة مع الموقع.';
+            }).catch(() => { pubLine.textContent = 'مش قادر أجيب المعاينة'; });
+        }
+        await reload();
+    }
+    window.cbpPartOpen = partPage;
+    window.cbpOpen = () => brandPage(null);
+
+    // ---------- نقطة الدخول: زرار فوق شاشة اختيار القطعة ----------
+    const origParts = cadmPartsScreen;
+    cadmPartsScreen = function () {
+        const r = origParts.apply(this, arguments);
+        const box = document.getElementById('cadmBox');
+        if (box && !document.getElementById('cbpEntry')) {
+            const b = btn('صفحة الماركة (تجريبي)', window.cbpOpen, 'pri');
+            b.id = 'cbpEntry'; b.style.marginBottom = '12px';
+            box.insertBefore(b, box.firstChild);
+        }
+        return r;
+    };
+})();
